@@ -47,4 +47,4 @@ nav button.on{background:none;color:var(--ink);box-shadow:inset 0 3px var(--cora
 #timer{position:fixed;left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));background:var(--coral);color:#2a1547;border-radius:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;z-index:4;max-width:520px;margin:auto}
 #timer b{font:30px Righteous,system-ui,sans-serif;flex:1}
 #timer button{background:#2a1547}
-.demo.clip>video{animation:none;opacity:1}
+.demo.clip{background:#1e102d;aspect-ratio:1;height:auto;max-height:340px;margin-inline:auto}.demo.clip>video{animation:none;opacity:1;inset:0;width:100%;height:100%}

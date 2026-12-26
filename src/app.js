@@ -100,11 +100,17 @@ export const ctx = {
 // ---------- pieces ----------
 const prettyDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 // A clip at assets/clips/<exercise id>.mp4 replaces the drawing once the exercise has clip: true.
-const demo = (e) => (e.clip
-  ? `<div class="demo clip"><video src="assets/clips/${e.id}.mp4" autoplay loop muted playsinline aria-label="${esc(e.name)} demo"></video></div>`
-  : e.img
+const picture = (e) => (e.img
   ? `<div class="demo"><img src="assets/ex/${e.img}-relaxation.svg" alt="${esc(e.name)}, first position"><img src="assets/ex/${e.img}-tension.svg" alt="${esc(e.name)}, second position"></div>`
   : `<div class="demo" role="img" aria-label="${esc(e.name)} drawing">${figure(e.art, 0)}${figure(e.art, 1)}</div>`);
+const demo = (e) => (e.clip
+  ? `<div class="demo clip"><video src="assets/clips/${e.id}.mp4" data-clip="${e.id}" autoplay loop muted playsinline aria-label="${esc(e.name)} demo"></video></div>`
+  : picture(e));
+// A clip that can't play goes back to the drawing.
+document.addEventListener('error', (ev) => {
+  const id = ev.target.dataset?.clip;
+  if (id) ev.target.parentElement.outerHTML = picture(byId[id]);
+}, true);
 const cues = (e) => `<ul class="s">${e.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
 const howTo = (e, key) => `<details data-key="${key}"><summary>How to do it</summary>${demo(e)}${cues(e)}</details>`;
 const health = '<p class="health"><b>Stop and get medical help</b> for chest pain, dizziness, fainting or unusual shortness of breath.</p>';
