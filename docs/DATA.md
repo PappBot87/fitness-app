@@ -23,12 +23,15 @@ plus `adjust` (accepted change to maintenance), `reviewedOn`, `dislikes` (list)
 `kv.favourites` = `[{id, name, kcal, protein}]`; `kv.groceries` = `{lunches, dinners, people, picks, items}`
 Also: `profile.place` 'home'|'gym'; `daily.mode` 'planned'|'lighter'; `sessions.place`, `sessions.lighter`; `plans.adapt`, `plans.baseSets`
 
+## Spotify
+`src/spotify.js` is the only file that talks to the network. Its tokens and the Client ID are in localStorage, never in backups or git. An Android app can replace that one file.
+
 ## Modules
 Each `src/features/<name>.js` default-exports `setup(ctx)`, called once before data loads.
 - `ctx.S.<store>` current rows (read inside functions, never cache). `ctx.kv(key)`, `ctx.profile()`, `ctx.active()`, `ctx.currentPlan()`.
 - `ctx.put(store,row)`, `ctx.del(store,id)`, `ctx.setKv(key,value)`: save and refresh `ctx.S`. Then call `ctx.render()`.
 - `ctx.notify(text)` before render shows a message (use `ctx.render(true)` so it is in view).
-- `ctx.addCard(page, order, () => html)`; pages: today, week, food, progress, settings.
+- `ctx.addCard(page, order, () => html)`; pages: today, week, food, progress, settings, workout.
 - `ctx.addActions({'food.add': async (arg) => {}})` runs from `data-do="food.add:arg"` on a button.
 - `ctx.addChanges({'food.photo': async (arg, input) => {}})` runs from `data-change="food.photo:arg"`.
 - Arguments are split on `:`. Prefix every action and element id with the module's area.

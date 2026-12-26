@@ -12,6 +12,7 @@ import progress from './features/progress.js';
 import training, { placeChips, swapControl, syncFinisher } from './features/training.js';
 import meals from './features/meals.js';
 import goals from './features/goals.js';
+import music, { finishSignIn } from './features/music.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -75,7 +76,7 @@ const nextDayIndex = (plan) => {
 // ---------- feature modules ----------
 // Each module gets this object once and adds cards to pages, plus its own actions.
 // See docs/DATA.md for the contract.
-const slots = { today: [], week: [], food: [], progress: [], settings: [] };
+const slots = { today: [], week: [], food: [], progress: [], settings: [], workout: [] };
 const slot = (page, from = 0, to = 99) => slots[page].filter((x) => x.order >= from && x.order <= to).sort((a, b) => a.order - b.order).map((x) => x.html()).join('');
 export const ctx = {
   get S() { return S; },
@@ -165,7 +166,7 @@ const views = {
       const id = `${key}-${n}`;
       return `<div><label class="tick"><span><b>${esc(e.name)}</b> <span class="s">${esc(it.target)}</span></span><input type="checkbox" data-change="check:${id}" ${a.checks[id] ? 'checked' : ''}></label>${howTo(e, `w-${id}`)}</div>`;
     }).join('')}</div>`;
-    return `<div class="in"><h1>${esc(a.title)}</h1>${health}${a.lighter ? '<p class="why">Lighter workout: take it easy and stop well short of your limit.</p>' : ''}${placeChips(ctx)}${block('Warm-up', a.day.warmup, 'warm')}
+    return `<div class="in"><h1>${esc(a.title)}</h1>${health}${a.lighter ? '<p class="why">Lighter workout: take it easy and stop well short of your limit.</p>' : ''}${slot('workout')}${placeChips(ctx)}${block('Warm-up', a.day.warmup, 'warm')}
       <h2>Lifts</h2>${a.day.exercises.map((ex) => exerciseCard(a, ex)).join('')}
       ${block('Treadmill', a.day.finisher, 'fin')}${block('Cooldown', a.day.cooldown, 'cool')}
       <button class="go" data-do="finish" ${logged ? '' : 'disabled'}>Finish workout</button>
@@ -552,7 +553,7 @@ async function registerWorker() {
 }
 
 async function main() {
-  for (const setup of [progress, training, meals, goals]) setup(ctx);
+  for (const setup of [progress, training, meals, goals, music]) setup(ctx);
   db = await openDb();
   await load();
   persisted = (await navigator.storage?.persist?.()) || false;
@@ -561,5 +562,7 @@ async function main() {
   render(true);
   keepAwake();
   registerWorker().catch(console.error);
+  const spotify = await finishSignIn();
+  if (spotify) { notice = spotify; render(true); }
 }
 main().catch((err) => { $('view').textContent = `The app could not start: ${err.message}`; });
