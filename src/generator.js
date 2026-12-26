@@ -28,6 +28,21 @@ const SLOTS = [
   ['core', ['dead-bug', 'crunch', 'side-plank']],
 ];
 
+// Gym machines and cables for the same movement slot.
+const GYM = {
+  squat: ['leg-press'],
+  hinge: ['leg-curl', 'seated-leg-curl'],
+  push: ['chest-press'],
+  pull: ['lat-pulldown', 'cable-row'],
+  extra: ['cable-curl', 'pushdown', 'rope-curl'],
+  core: ['cable-crunch'],
+};
+
+export const slotOf = (id) => SLOTS.find(([slot, pool]) => pool.includes(id) || GYM[slot].includes(id))?.[0] ?? null;
+export const isMain = (id) => !['extra', 'core'].includes(slotOf(id));
+
+const atGym = (profile) => ({ ...profile, equipment: [...profile.equipment, 'gym', 'dumbbells', 'bench', 'incline', 'treadmill'] });
+
 export function allowed(id, profile) {
   const e = byId[id];
   return e.needs.every((n) => profile.equipment.includes(n))
@@ -40,6 +55,44 @@ function pick(pool, profile, index) {
   return ok.length ? ok[index % ok.length] : null;
 }
 
+// Exercises that can replace this one at home or at the gym, leaving out ones already in the day.
+export function swapOptions(exId, place, profile, used = []) {
+  const slot = slotOf(exId);
+  if (!slot) return [];
+  const p = place === 'gym' ? atGym(profile) : profile;
+  const pool = [...(place === 'gym' ? GYM[slot] : []), ...SLOTS.find(([s]) => s === slot)[1]];
+  return pool.filter((id) => id !== exId && !used.includes(id) && allowed(id, p));
+}
+
+const sized = (ex, exId) => {
+  const sec = byId[exId].unit === 'sec';
+  return { ...ex, exId, repMin: sec ? 15 : 8, repMax: sec ? 30 : 12 };
+};
+export const swapExercise = (day, from, to) => ({ ...day, exercises: day.exercises.map((ex) => (ex.exId === from ? sized(ex, to) : ex)) });
+
+// The same day, for home or the gym. Plans are stored as home days; this never changes the plan.
+// keep = exercises that already have saved sets and so stay as they are.
+export function placeDay(day, homeDay, place, profile, { block = 0, type = 0 } = {}, keep = []) {
+  const p = place === 'gym' ? atGym(profile) : profile;
+  const used = [...keep];
+  const exercises = day.exercises.map((ex, i) => {
+    if (keep.includes(ex.exId)) return ex;
+    const home = homeDay.exercises[i] ?? ex;
+    let id = home.exId;
+    const slot = slotOf(id);
+    // Bodyweight core work needs no machine, so only the crunch moves to the cable.
+    if (place === 'gym' && slot && (slot !== 'core' || id === 'crunch')) {
+      const ok = GYM[slot].filter((g) => allowed(g, p) && !used.includes(g));
+      if (ok.length) id = ok[(block + type) % ok.length];
+    }
+    used.push(id);
+    return id === home.exId ? { ...home, sets: ex.sets } : sized({ ...home, sets: ex.sets }, id);
+  });
+  const cardio = p.equipment.includes('treadmill') ? 'walk' : 'march';
+  const move = (list) => list.map((it) => (['walk', 'march'].includes(it.exId) ? { ...it, exId: cardio } : it));
+  return { ...day, warmup: move(day.warmup), exercises, finisher: move(day.finisher) };
+}
+
 // Share of last week's planned workouts that were finished.
 export function adherence(previousPlan, sessions) {
   if (!previousPlan) return null;
@@ -47,16 +100,25 @@ export function adherence(previousPlan, sessions) {
   return finished.size / previousPlan.days.length;
 }
 
-export function generateWeek({ profile, weekIndex, previousPlan = null, sessions = [] }) {
+// adapt (from src/adapt.js) decides how the week moves; without it, only attendance counts.
+export function generateWeek({ profile, weekIndex, previousPlan = null, sessions = [], adapt = null }) {
   const done = adherence(previousPlan, sessions);
   const consistent = done !== null && done >= 0.75;
   const block = Math.floor(weekIndex / 4);
   const gentle = weekIndex < 2;
   // Sets only go up when the week before was mostly completed.
-  const prevMain = previousPlan?.mainSets ?? 2;
-  const mainSets = gentle ? 2 : consistent ? 3 : done !== null && done < 0.5 ? 2 : prevMain;
+  const prevMain = previousPlan?.baseSets ?? previousPlan?.mainSets ?? 2;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  // baseSets is the level to come back to after a lighter week.
+  const baseSets = gentle ? 2
+    : adapt ? clamp(prevMain + Math.min(1, adapt.setsDelta), 2, 4)
+      : consistent ? Math.max(3, prevMain) : done !== null && done < 0.5 ? 2 : prevMain;
+  const mainSets = adapt?.deload ? Math.max(2, baseSets - 1) : baseSets;
   const prevWalk = previousPlan?.walkMinutes ?? 8;
-  const walkMinutes = weekIndex === 0 ? 8 : consistent ? Math.min(20, prevWalk + 1) : prevWalk;
+  const walkMinutes = weekIndex === 0 ? 8
+    : adapt ? clamp(prevWalk + Math.min(2, adapt.walkDelta), 5, 25)
+      : consistent ? Math.min(25, prevWalk + 1) : prevWalk;
+  const bump = adapt?.rirBump ? 1 : 0;
 
   const startDate = addDays(profile.startDate, weekIndex * 7);
   const days = DAY_OFFSETS[profile.daysPerWeek].map((offset, dayIndex) => {
@@ -73,7 +135,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
         sets: main ? mainSets : 2,
         repMin: e.unit === 'sec' ? 15 : 8,
         repMax: e.unit === 'sec' ? 30 : 12,
-        rir: gentle ? '3 to 4' : '2 to 3',
+        rir: gentle || bump ? '3 to 4' : '2 to 3',
         rest: main ? 90 : 60,
       });
     }
@@ -98,5 +160,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
     };
   });
 
-  return { id: `week-${weekIndex}`, weekIndex, startDate, mainSets, walkMinutes, generator: GENERATOR_VERSION, days };
+  const plan = { id: `week-${weekIndex}`, weekIndex, startDate, mainSets, walkMinutes, generator: GENERATOR_VERSION, days };
+  if (adapt) Object.assign(plan, { baseSets, adapt });
+  return plan;
 }

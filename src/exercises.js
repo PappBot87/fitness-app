@@ -1,6 +1,6 @@
 // Exercise library. img = Everkinetic illustration number (CC BY-SA 4.0);
 // art = a simple drawing made for this app (src/figures.js).
-// avoid = areas that rule the exercise out when you mark them as needing care.
+// machine = gym weight stack (no dumbbell limit). avoid = areas that rule the exercise out when you mark them as needing care.
 const x = (id, name, o) => ({ id, name, needs: [], avoid: [], unit: 'lb', ...o });
 
 export const EXERCISES = [
@@ -22,6 +22,17 @@ export const EXERCISES = [
   x('dead-bug', 'Dead bug', { art: 'deadBug', unit: 'bw', cues: ['Press your lower back into the floor.', 'Lower the opposite arm and leg slowly.', 'Breathe out as you reach. Reps are per side.'] }),
   x('crunch', 'Crunch, legs on bench', { img: '0291', unit: 'bw', avoid: ['lower back'], needs: ['bench'], cues: ['Calves on the bench.', 'Curl your ribs toward your hips.', 'Do not pull on your neck.'] }),
   x('side-plank', 'Side plank', { img: '0113', unit: 'sec', avoid: ['shoulder'], perSide: true, cues: ['Elbow under your shoulder.', 'Lift your hips into a straight line.', 'Enter the seconds you held in the reps box.'] }),
+  // Gym machines and cables. needs 'gym' keeps them out of home plans.
+  x('leg-press', 'Leg press', { img: '0127', needs: ['gym'], machine: true, avoid: ['knee'], cues: ['Back and hips flat on the pad.', 'Feet shoulder-width on the plate.', 'Press up without locking your knees. Lower slowly.'] }),
+  x('leg-curl', 'Lying leg curl', { img: '0117', needs: ['gym'], machine: true, avoid: ['knee', 'lower back'], cues: ['Pad just above your heels, hips down.', 'Bend your knees to bring the pad up.', 'Lower slowly.'] }),
+  x('seated-leg-curl', 'Seated leg curl', { img: '0119', needs: ['gym'], machine: true, avoid: ['knee'], cues: ['Sit back with the knee joint at the edge of the seat.', 'Pull your heels down and back.', 'Return slowly.'] }),
+  x('chest-press', 'Chest press machine', { img: '0066', needs: ['gym'], machine: true, avoid: ['shoulder'], cues: ['Set the seat so the handles are at chest height.', 'Press forward without locking your elbows.', 'Come back slowly.'] }),
+  x('lat-pulldown', 'Lat pulldown', { img: '0096', needs: ['gym'], machine: true, avoid: ['shoulder'], cues: ['Use the close grip handle, thighs under the pad.', 'Pull to your upper chest, elbows down.', 'Let it rise slowly.'] }),
+  x('cable-row', 'Seated cable row', { img: '0025', needs: ['gym'], machine: true, avoid: ['lower back'], cues: ['Sit tall with soft knees.', 'Pull the handle to your stomach.', 'Reach forward slowly without rounding your back.'] }),
+  x('cable-curl', 'Cable curl', { img: '0212', needs: ['gym'], machine: true, cues: ['Elbows by your ribs.', 'Curl up without leaning back.', 'Lower slowly.'] }),
+  x('rope-curl', 'Rope hammer curl', { img: '0216', needs: ['gym'], machine: true, cues: ['Palms face each other on the rope.', 'Keep your elbows still.', 'Lower slowly.'] }),
+  x('pushdown', 'Triceps pushdown', { img: '0205', needs: ['gym'], machine: true, cues: ['Elbows tucked by your sides.', 'Push down until your arms are straight.', 'Let the bar rise to about chest height.'] }),
+  x('cable-crunch', 'Cable crunch', { img: '0288', needs: ['gym'], machine: true, avoid: ['lower back'], cues: ['Hold the rope by your head.', 'Curl your ribs toward your hips.', 'Do not pull with your arms.'] }),
   // Warm-up, cardio and cooldown
   x('walk', 'Easy treadmill walk', { art: 'walk', unit: 'min', needs: ['treadmill'], cues: ['Easy pace: you can talk in full sentences.', 'Flat or very slight incline.', 'Slow down or stop if you feel unwell.'] }),
   x('march', 'March in place', { art: 'march', unit: 'min', cues: ['Easy pace: you can talk in full sentences.', 'Swing your arms gently.'] }),

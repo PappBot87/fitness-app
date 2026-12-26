@@ -18,7 +18,10 @@ Nothing personal goes in this repository, including examples and tests: use obvi
 | `reports` | `{id:'checkin-<weekStart>', date, ...answers}` |
 
 `kv.nutrition` = `{sex, birthYear, heightIn, activity, pace, kcalOverride, proteinOverride}`
-`kv.goals` = `{targetDate, targetWeight, targetWaist, reason}`
+plus `adjust` (accepted change to maintenance), `reviewedOn`, `dislikes` (list)
+`kv.goals` = `{targetDate, targetWeight, targetWaist, reason, setAt}` or null
+`kv.favourites` = `[{id, name, kcal, protein}]`; `kv.groceries` = `{lunches, dinners, people, picks, items}`
+Also: `profile.place` 'home'|'gym'; `daily.mode` 'planned'|'lighter'; `sessions.place`, `sessions.lighter`; `plans.adapt`, `plans.baseSets`
 
 ## Modules
 Each `src/features/<name>.js` default-exports `setup(ctx)`, called once before data loads.

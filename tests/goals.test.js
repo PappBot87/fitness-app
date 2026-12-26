@@ -1,0 +1,146 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { goalProgress, weekSummary, monthRecap, monthsWithData, monthEnd } from '../src/reports.js';
+import { addDays } from '../src/generator.js';
+
+const empty = () => ({ kv: [], plans: [], sessions: [], sets: [], body: [], food: [], cardio: [], daily: [], photos: [], reports: [] });
+const weigh = (date, weight, waist = null) => ({ id: date, date, weight, waist });
+const series = (from, weights, every = 4) => weights.map((w, i) => weigh(addDays(from, i * every), w));
+let n = 0;
+function workout(data, date, weight = 20, reps = 10, exId = 'flat-press') {
+  const id = `s${n++}`;
+  data.sessions.push({ id, date, status: 'done', startedAt: n });
+  data.sets.push({ id: `${id}|${exId}|1`, sessionId: id, exId, n: 1, weight, reps, rir: 2 });
+}
+const profile = (startDate) => ({ key: 'profile', value: { startDate, daysPerWeek: 2 } });
+const plan = (startDate) => ({ startDate, days: [{ date: startDate }, { date: addDays(startDate, 3) }] });
+
+test('goal with no logs, no goal, and one log', () => {
+  assert.equal(goalProgress(undefined, [], '2031-01-01'), null);
+  const goals = { targetDate: '2031-03-01', targetWeight: 180, setAt: '2031-01-01' };
+  const none = goalProgress(goals, [], '2031-01-01');
+  assert.equal(none.daysLeft, 59);
+  assert.deepEqual([none.weight.start, none.weight.percent, none.weight.status], [null, null, 'nodata']);
+  const one = goalProgress(goals, [weigh('2031-01-01', 190)], '2031-01-01').weight;
+  assert.deepEqual([one.start, one.now, one.percent, one.status, one.date], [190, 190, 0, 'nodata', null]);
+});
+
+test('start is the log closest to the day the goal was set', () => {
+  const goals = { targetWeight: 180, targetWaist: 30, setAt: '2031-01-10' };
+  const body = [weigh('2030-12-01', 220), weigh('2031-01-09', 200, 36), weigh('2031-01-11', 198, 35), weigh('2031-02-01', 189, 33)];
+  const p = goalProgress(goals, body, '2031-02-01');
+  assert.equal(p.daysLeft, null);
+  assert.deepEqual([p.weight.start, p.weight.now, p.weight.percent], [198, 189, 50]);
+  assert.deepEqual([p.waist.start, p.waist.percent], [35, 40]);
+});
+
+test('projection, wrong direction, holding steady and reached', () => {
+  const goals = { targetDate: '2031-12-01', targetWeight: 180, setAt: '2031-01-01' };
+  const run = (weights) => goalProgress(goals, series('2031-01-01', weights), '2031-01-13').weight;
+  const down = run([200, 199.5, 199, 198.5]);
+  assert.equal(down.status, 'onpace');
+  assert.ok(down.date > '2031-05-01' && down.date < '2031-06-30', down.date);
+  assert.equal(down.fastTrend, false);
+  assert.equal(run([200, 201, 202, 203]).status, 'wrong');
+  assert.equal(run([200, 200, 200, 200]).status, 'flat');
+  assert.deepEqual([run([200, 199.9, 199.8, 199.7]).status, run([200, 199.9, 199.8, 199.7]).date], ['far', null]);
+  assert.equal(run([200, 190, 185, 180]).status, 'reached');
+  assert.equal(run([200, 190, 185, 180]).percent, 100);
+  assert.equal(run([200, 197, 194, 191]).fastTrend, true);
+});
+
+test('a goal to gain weight works the other way round', () => {
+  const goals = { targetWeight: 160, setAt: '2031-01-01' };
+  const w = goalProgress(goals, series('2031-01-01', [150, 150.5, 151, 151.5]), '2031-01-13').weight;
+  assert.deepEqual([w.status, w.percent, w.tooFast], ['onpace', 15, null]);
+});
+
+test('a too fast goal gets a realistic number', () => {
+  const goals = { targetDate: '2031-01-29', targetWeight: 180, setAt: '2031-01-01' };
+  const w = goalProgress(goals, [weigh('2031-01-01', 200)], '2031-01-01').weight;
+  assert.deepEqual(w.tooFast, { suggest: 194 });
+  const slow = goalProgress({ ...goals, targetDate: '2031-12-31' }, [weigh('2031-01-01', 200)], '2031-01-01').weight;
+  assert.equal(slow.tooFast, null);
+  assert.equal(goalProgress(goals, [weigh('2031-01-01', 200)], '2031-02-10').weight.tooFast, null);
+});
+
+test('days left counts leap days', () => {
+  assert.equal(goalProgress({ targetDate: '2032-03-01' }, [], '2032-02-28').daysLeft, 2);
+  assert.equal(goalProgress({ targetDate: '2031-03-01' }, [], '2031-02-28').daysLeft, 1);
+  assert.equal(monthEnd('2032-02'), '2032-02-29');
+  assert.equal(monthEnd('2031-02'), '2031-02-28');
+  assert.equal(monthEnd('2031-12'), '2031-12-31');
+});
+
+test('an empty week says so and suggests a start', () => {
+  const s = weekSummary(empty(), plan('2031-01-06'), '2031-01-12');
+  assert.deepEqual([s.workouts, s.planned, s.weight, s.weightChange, s.kcal, s.sleep, s.best, s.good], [0, 2, null, null, null, null, null, null]);
+  assert.match(s.focus, /one workout/);
+});
+
+test('a week summary uses only its own days', () => {
+  const d = empty();
+  workout(d, '2030-12-31', 20);
+  workout(d, '2031-01-06', 25);
+  workout(d, '2031-01-12', 25, 12);
+  workout(d, '2031-01-13', 50);
+  d.body = [weigh('2031-01-01', 201), weigh('2031-01-07', 200), weigh('2031-01-10', 199)];
+  d.food = [{ date: '2031-01-07', kcal: 1000, protein: 80 }, { date: '2031-01-07', kcal: 500, protein: 20 }, { date: '2031-01-08', kcal: 2500, protein: 100 }, { date: '2031-01-12', kcal: 10, protein: 1 }];
+  d.cardio = [{ date: '2031-01-08', minutes: 20 }, { date: '2031-01-05', minutes: 99 }];
+  d.daily = [{ date: '2031-01-08', sleep: 4, feel: null }, { date: '2031-01-09', sleep: 3, feel: 5 }];
+  d.reports = [{ id: 'checkin-2031-01-06', energy: 3, hunger: 3, stress: 3 }];
+  const s = weekSummary(d, plan('2031-01-06'), '2031-01-12');
+  assert.deepEqual([s.workouts, s.sets, s.cardio, s.weight, s.weightChange], [2, 2, 20, 199.5, -1.5]);
+  assert.deepEqual([s.kcal, s.protein, s.sleep, s.feel], [2000, 100, 3.5, 5]);
+  assert.deepEqual([s.best.name.length > 0, s.best.weight, s.checkin.energy], [true, 5, 3]);
+  assert.equal(s.good, 'You did every planned workout.');
+});
+
+test('a fast weekly drop is never praised', () => {
+  const d = empty();
+  workout(d, '2031-01-06');
+  workout(d, '2031-01-09');
+  d.body = [weigh('2030-12-31', 200), weigh('2031-01-02', 200), weigh('2031-01-07', 193), weigh('2031-01-09', 193)];
+  assert.match(weekSummary(d, plan('2031-01-06'), '2031-01-12').focus, /dropped fast/);
+});
+
+test('month recap: boundaries, comparison, strength, streak and XP', () => {
+  const d = empty();
+  d.kv = [profile('2031-01-06')];
+  workout(d, '2031-01-06', 20);
+  workout(d, '2031-01-09', 20);
+  workout(d, '2031-01-31', 25); // last day of January
+  workout(d, '2031-02-01', 30); // first day of February
+  for (const day of ['2031-02-03', '2031-02-06', '2031-02-10', '2031-02-13']) workout(d, day, 30);
+  workout(d, '2031-02-10', 0, 8, 'push-up');
+  workout(d, '2031-02-13', 0, 12, 'push-up');
+  d.body = [weigh('2031-01-10', 200), weigh('2031-02-10', 198)];
+  d.photos = [{ id: 'a', date: '2031-01-07', at: 1 }, { id: 'b', date: '2031-02-07', at: 2 }, { id: 'c', date: '2031-03-07', at: 3 }];
+  const r = monthRecap(d, '2031-02', '2031-02-14');
+  assert.deepEqual([r.soFar, r.workouts, r.before.workouts, r.weightChange], [true, 7, 3, -2]);
+  assert.equal(r.xp, 7 * 105);
+  const press = r.lifts.find((l) => l.exId === 'flat-press');
+  assert.deepEqual([press.weight, press.since], [5, 'month']);
+  const push = r.lifts.find((l) => l.exId === 'push-up');
+  assert.deepEqual([push.reps, push.since], [4, 'first']);
+  assert.equal(r.planned, 4);
+  assert.equal(r.consistency, 100);
+  assert.equal(r.streak, 3); // weeks of Jan 27, Feb 3 and Feb 10; the empty week before broke the run
+  assert.equal(r.bars.reduce((s, b) => s + b.workouts, 0), 7);
+  assert.equal(r.bars[0].from, '2031-02-01');
+  assert.deepEqual(r.photos.map((p) => p.id), ['a', 'b']);
+  const jan = monthRecap(d, '2031-01', '2031-02-14');
+  assert.deepEqual([jan.soFar, jan.before, jan.workouts, jan.photos], [false, null, 3, null]);
+});
+
+test('month recap on empty data and a leap February', () => {
+  const r = monthRecap(empty(), '2032-02', '2032-03-05');
+  assert.deepEqual([r.workouts, r.consistency, r.streak, r.xp, r.weight, r.goal, r.photos], [0, null, 0, 0, null, null, null]);
+  const d = empty();
+  d.kv = [profile('2032-02-02')];
+  workout(d, '2032-02-29');
+  workout(d, '2032-03-01');
+  assert.equal(monthRecap(d, '2032-02', '2032-03-05').workouts, 1);
+  assert.deepEqual(monthsWithData(d, '2032-03-05'), ['2032-03', '2032-02']);
+  assert.deepEqual(monthsWithData(empty(), '2032-03-05'), []);
+});

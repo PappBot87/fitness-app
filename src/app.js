@@ -3,12 +3,13 @@ import { openDb, STORES } from './db.js';
 import { byId } from './exercises.js';
 import { figure } from './figures.js';
 import { beach } from './sky.js';
-import { generateWeek, DEFAULT_PROFILE, todayIso, addDays, weekIndexFor } from './generator.js';
-import { currentWeight, lastPerformance, xpTotal, levelFor, XP_PER_WORKOUT, XP_PER_SET } from './progression.js';
+import { generateWeek, DEFAULT_PROFILE, todayIso, addDays, weekIndexFor, placeDay } from './generator.js';
+import { adaptPlan, lightenDay } from './adapt.js';
+import { currentWeight, lastPerformance, lighterWeight, xpTotal, levelFor, XP_PER_WORKOUT, XP_PER_SET } from './progression.js';
 import { exportData, importData } from './backup.js';
 import { secondsLeft, clock } from './timer.js';
 import progress from './features/progress.js';
-import training from './features/training.js';
+import training, { placeChips, swapControl, syncFinisher } from './features/training.js';
 import meals from './features/meals.js';
 import goals from './features/goals.js';
 
@@ -36,7 +37,15 @@ async function load() {
 const profile = () => ({ ...DEFAULT_PROFILE, ...kv('profile') });
 const active = () => S.sessions.find((s) => s.status === 'active');
 const override = (exId) => kv(`weight:${exId}`);
-const rules = (ex) => ({ repMin: ex.repMin, repMax: ex.repMax, step: profile().step, max: profile().maxWeight });
+// Gym machines are not limited by your heaviest dumbbell.
+const rules = (ex) => ({ repMin: ex.repMin, repMax: ex.repMax, step: profile().step, max: byId[ex.exId]?.machine ? 500 : profile().maxWeight });
+const lighterToday = () => S.daily.find((d) => d.date === todayIso())?.mode === 'lighter';
+// A plan day as it would be done now: home or gym, and lighter if you chose that today.
+function dayShown(plan, i, lighter) {
+  const p = profile();
+  const day = placeDay(plan.days[i], plan.days[i], p.place, p, { block: Math.floor(plan.weekIndex / 4), type: i % 2 });
+  return lighter ? lightenDay(day) : day;
+}
 
 // ---------- plans ----------
 async function ensurePlan() {
@@ -46,7 +55,11 @@ async function ensurePlan() {
   let plan = S.plans.find((x) => x.id === `week-${index}`);
   if (!plan) {
     const previousPlan = S.plans.filter((x) => x.weekIndex < index).sort((a, b) => b.weekIndex - a.weekIndex)[0] || null;
-    plan = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions });
+    const adapt = adaptPlan({
+      profile: p, today: todayIso(), weekIndex: index, previousPlan, sessions: S.sessions, sets: S.sets, body: S.body,
+      food: S.food, cardio: S.cardio, daily: S.daily, nutrition: kv('nutrition'), goals: kv('goals'),
+    });
+    plan = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions, adapt });
     await db.put('plans', plan);
     await load();
   }
@@ -63,7 +76,7 @@ const nextDayIndex = (plan) => {
 // Each module gets this object once and adds cards to pages, plus its own actions.
 // See docs/DATA.md for the contract.
 const slots = { today: [], week: [], food: [], progress: [], settings: [] };
-const slot = (page) => slots[page].slice().sort((a, b) => a.order - b.order).map((x) => x.html()).join('');
+const slot = (page, from = 0, to = 99) => slots[page].filter((x) => x.order >= from && x.order <= to).sort((a, b) => a.order - b.order).map((x) => x.html()).join('');
 export const ctx = {
   get S() { return S; },
   get db() { return db; },
@@ -96,7 +109,7 @@ const cues = (e) => `<ul class="s">${e.cues.map((c) => `<li>${esc(c)}</li>`).joi
 const howTo = (e, key) => `<details data-key="${key}"><summary>How to do it</summary>${demo(e)}${cues(e)}</details>`;
 const health = '<p class="health"><b>Stop and get medical help</b> for chest pain, dizziness, fainting or unusual shortness of breath.</p>';
 const unitLabel = (e) => ({ sec: 'seconds', min: 'minutes' }[e.unit] || (e.perSide ? 'reps each side' : 'reps'));
-const target = (ex) => `${ex.sets} sets of ${ex.repMin}–${ex.repMax} ${unitLabel(byId[ex.exId])}`;
+const target = (ex) => `${ex.sets} ${ex.sets === 1 ? 'set' : 'sets'} of ${ex.repMin}–${ex.repMax} ${unitLabel(byId[ex.exId])}`;
 const setText = (e, s) => `${e.unit === 'lb' ? `${esc(s.weight)} lb × ` : ''}${esc(s.reps)}${e.unit === 'sec' ? ' s' : ''}`;
 const levelCard = () => {
   const l = levelFor(xpTotal(S.sessions, S.sets));
@@ -104,9 +117,10 @@ const levelCard = () => {
 };
 
 function dayCard(plan, i, open) {
-  const d = plan.days[i];
   const s = sessionFor(plan, i);
   const a = active();
+  const lighter = open && !s && lighterToday();
+  const d = s ? s.day : dayShown(plan, i, lighter);
   const status = s?.status === 'done' ? '<b class="ok">Done</b>' : s ? '<b class="why">In progress</b>' : d.date === todayIso() ? '<b class="why">Today</b>' : '';
   const button = s?.status === 'done' ? ''
     : s ? '<button class="go" data-do="go:workout">Resume workout</button>'
@@ -114,7 +128,7 @@ function dayCard(plan, i, open) {
         : `<button class="go" data-do="start:${i}">Start workout</button>`;
   const list = d.exercises.map((ex) => `<details data-key="${plan.id}-${i}-${ex.exId}"><summary>${esc(byId[ex.exId].name)}</summary><p class="s">${target(ex)}</p>${demo(byId[ex.exId])}${cues(byId[ex.exId])}</details>`).join('');
   return `<div class="c"><div class="r"><h3>${esc(prettyDate(d.date))} · ${esc(d.title)}</h3>${status}</div>
-    <p class="s">${d.exercises.length} exercises, warm-up, ${esc(d.finisher[0].target)} easy walk and cooldown</p>${button}
+    <p class="s">${d.exercises.length} exercises, warm-up, ${esc(d.finisher[0].target)} easy ${d.finisher[0].exId === 'march' ? 'march' : 'walk'} and cooldown</p>${lighter ? '<p class="why">Lighter version, as you chose today.</p>' : ''}${button}
     ${open ? list : `<details data-key="${plan.id}-${i}"><summary>See exercises</summary><div>${list}</div></details>`}</div>`;
 }
 
@@ -133,7 +147,7 @@ const views = {
     const card = a ? `<div class="c"><h3>${esc(a.title)} is in progress</h3><button class="go" data-do="go:workout">Resume workout</button></div>`
       : i === null ? '<div class="c"><h3>Week complete</h3><p class="s">Every workout this week is done. Your next week appears on its first day.</p></div>'
         : `<h3>${plan.days[i].date === todayIso() ? "Today's workout" : plan.days[i].date < todayIso() ? 'Catch up' : 'Next workout'}</h3>${dayCard(plan, i, true)}`;
-    return `<div class="hero">${beach()}</div><div class="in">${updateCard()}${levelCard()}${card}${slot('today')}${health}</div>`;
+    return `<div class="hero">${beach()}</div><div class="in">${updateCard()}${levelCard()}${slot('today', 0, 15)}${card}${slot('today', 16)}${health}</div>`;
   },
   week() {
     const plan = currentPlan();
@@ -151,7 +165,7 @@ const views = {
       const id = `${key}-${n}`;
       return `<div><label class="tick"><span><b>${esc(e.name)}</b> <span class="s">${esc(it.target)}</span></span><input type="checkbox" data-change="check:${id}" ${a.checks[id] ? 'checked' : ''}></label>${howTo(e, `w-${id}`)}</div>`;
     }).join('')}</div>`;
-    return `<div class="in"><h1>${esc(a.title)}</h1>${health}${block('Warm-up', a.day.warmup, 'warm')}
+    return `<div class="in"><h1>${esc(a.title)}</h1>${health}${a.lighter ? '<p class="why">Lighter workout: take it easy and stop well short of your limit.</p>' : ''}${placeChips(ctx)}${block('Warm-up', a.day.warmup, 'warm')}
       <h2>Lifts</h2>${a.day.exercises.map((ex) => exerciseCard(a, ex)).join('')}
       ${block('Treadmill', a.day.finisher, 'fin')}${block('Cooldown', a.day.cooldown, 'cool')}
       <button class="go" data-do="finish" ${logged ? '' : 'disabled'}>Finish workout</button>
@@ -162,7 +176,7 @@ const views = {
     const done = S.sessions.filter((s) => s.status === 'done').sort((a, b) => b.startedAt - a.startedAt);
     const ids = [...new Set(S.sets.map((s) => s.exId))].filter((id) => byId[id]?.unit === 'lb');
     const weights = ids.map((id) => {
-      const w = currentWeight(id, S.sessions, S.sets, override(id), { repMin: 8, repMax: 12, step: profile().step, max: profile().maxWeight });
+      const w = currentWeight(id, S.sessions, S.sets, override(id), rules({ exId: id, repMin: 8, repMax: 12 }));
       return `<label class="f"><span>${esc(byId[id].name)}</span><span><input type="number" inputmode="decimal" min="0" max="500" value="${esc(w.weight)}" data-change="weight:${id}"> lb</span></label>`;
     }).join('');
     return `<div class="in"><h1>Progress</h1>${levelCard()}${slot('progress')}
@@ -217,11 +231,11 @@ function draftFor(session, ex, n) {
   if (saved) return { weight: saved.weight, reps: saved.reps, rir: saved.rir };
   const prev = S.sets.find((s) => s.id === `${session.id}|${ex.exId}|${n - 1}`);
   if (prev) {
-    const easy = prev.rir >= 4 && prev.reps >= ex.repMin && byId[ex.exId].unit === 'lb';
-    return { weight: easy ? Math.min(profile().maxWeight, prev.weight + profile().step) : prev.weight, reps: prev.reps, rir: null, easy };
+    const easy = !session.lighter && prev.rir >= 4 && prev.reps >= ex.repMin && byId[ex.exId].unit === 'lb';
+    return { weight: easy ? Math.min(rules(ex).max, prev.weight + profile().step) : prev.weight, reps: prev.reps, rir: null, easy };
   }
   const w = currentWeight(ex.exId, S.sessions, S.sets, override(ex.exId), rules(ex), session.id);
-  return { weight: w.weight ?? '', reps: w.last?.sets[0]?.reps ?? ex.repMin, rir: null };
+  return { weight: w.weight === null ? '' : session.lighter ? lighterWeight(w.weight, profile().step) : w.weight, reps: w.last?.sets[0]?.reps ?? ex.repMin, rir: null };
 }
 
 function setRow(session, ex, n, history = false) {
@@ -243,11 +257,11 @@ function exerciseCard(a, ex) {
   const last = lastPerformance(ex.exId, S.sessions, S.sets, a.id);
   const w = currentWeight(ex.exId, S.sessions, S.sets, override(ex.exId), rules(ex), a.id);
   const lastText = last ? `Last time (${esc(prettyDate(last.session.date))}): ${last.sets.map((s) => setText(e, s)).join(', ')}` : 'First time doing this one.';
-  const hint = e.unit !== 'lb' ? '' : w.weight === null ? 'Start light: a weight you could lift about 15 times. Go up only if it feels easy.' : `Suggested: ${w.weight} lb. ${w.why}`;
+  const hint = e.unit !== 'lb' ? '' : w.weight === null ? 'Start light: a weight you could lift about 15 times. Go up only if it feels easy.' : a.lighter ? `Suggested: ${lighterWeight(w.weight, profile().step)} lb. Lighter today, so about 10% less.` : `Suggested: ${w.weight} lb. ${w.why}`;
   const mine = S.sets.filter((s) => s.sessionId === a.id && s.exId === ex.exId);
   const rows = Math.max(ex.sets, ...mine.map((s) => s.n));
   return `<div class="c" id="ex-${ex.exId}"><h3>${esc(e.name)}</h3><p class="s">${target(ex)}, stop with ${esc(ex.rir)} left. Rest ${ex.rest} s.</p>
-    <p class="s">${lastText}</p>${hint ? `<p class="why">${esc(hint)}</p>` : ''}${howTo(e, `w-${ex.exId}`)}
+    <p class="s">${lastText}</p>${hint ? `<p class="why">${esc(hint)}</p>` : ''}${howTo(e, `w-${ex.exId}`)}${swapControl(ctx, a, ex)}
     ${Array.from({ length: rows }, (_, i) => setRow(a, ex, i + 1)).join('')}</div>`;
 }
 
@@ -344,9 +358,12 @@ const actions = {
   async start(i) {
     if (active()) return actions.go('workout');
     const plan = await ensurePlan();
-    const day = plan.days[Number(i)];
+    const easy = lighterToday();
+    const day = dayShown(plan, Number(i), easy);
+    // lighter = lower weights, and these sets do not count against your next normal weight.
+    const lighter = easy || Boolean(plan.adapt?.deload);
     const now = Date.now();
-    await db.put('sessions', { id: `s-${now}`, planId: plan.id, dayIndex: Number(i), date: todayIso(), title: day.title, day, status: 'active', startedAt: now, checks: {}, restEndsAt: null });
+    await db.put('sessions', { id: `s-${now}`, planId: plan.id, dayIndex: Number(i), date: todayIso(), title: day.title, day, place: profile().place || 'home', lighter, status: 'active', startedAt: now, checks: {}, restEndsAt: null });
     await load();
     view = 'workout';
     notice = '';
@@ -417,6 +434,7 @@ const actions = {
     if (armed !== 'discard') { armed = 'discard'; render(); return; }
     const a = active();
     for (const s of S.sets.filter((x) => x.sessionId === a.id)) await db.del('sets', s.id);
+    for (const c of S.cardio.filter((x) => x.sessionId === a.id)) await db.del('cardio', c.id);
     await db.del('sessions', a.id);
     await load();
     armed = null;
@@ -452,6 +470,7 @@ function alertLine(key, text) {
 const changes = {
   async check(id, input) {
     await putSession({ checks: { ...active().checks, [id]: input.checked } });
+    await syncFinisher(ctx, active(), id);
   },
   async weight(exId, input) {
     const value = Number(input.value);

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "e2e": "node tests/e2e.js",
+    "e2e": "for f in tests/e2e*.js; do node $f || exit 1; done",
     "serve": "python3 -m http.server 8080",
     "workouts": "node scripts/workouts-md.js"
   },
