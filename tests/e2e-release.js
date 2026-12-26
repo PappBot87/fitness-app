@@ -15,7 +15,7 @@ const watch = (p) => { p.on('pageerror', (e) => errors.push(e.message)); p.on('c
 
 const swap = (from) => { for (const f of ['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'src', 'assets']) { rmSync(join(site, f), { recursive: true, force: true }); cpSync(join(from, f), join(site, f), { recursive: true }); } };
 const old = join(work, 'old');
-execSync(`mkdir -p ${old} && git archive ${process.env.FIRST || 'stage-a-candidate'} | tar x -C ${old}`);
+execSync(`mkdir -p ${old} && git archive ${process.env.FIRST || 'stage-a'} | tar x -C ${old}`);
 swap(old);
 let page = await context.newPage();
 watch(page);
