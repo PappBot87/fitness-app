@@ -1,8 +1,9 @@
 # Fitness
 
 An offline workout app (installable web app). It builds each week's plan on the phone from your
-settings and logged sets. No account, no server: **your data never leaves the phone** and must never
-be committed here. Backup files are ignored by git.
+settings and logged sets. No account: **your data stays on the phone** and must never
+be committed here. The one exception is optional and off by default: food photos you choose to
+estimate go through your own small backend to an AI service (see `backend/`). Backup files are ignored by git.
 
 - `src/generator.js` builds the weeks, `src/progression.js` picks the next weights.
 - `src/db.js` holds the database. To change the schema, add a new entry to `MIGRATIONS`.

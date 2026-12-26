@@ -3,6 +3,7 @@ import { todayIso, addDays } from '../generator.js';
 import { ACTIVITY, PACES, dailyTarget, maintenanceSuggestion } from '../nutrition.js';
 import { RECIPES, recipeById, perServing, parseDislikes, filterRecipes, planWeek, storagePlan, prepSteps, groceryList, amountText, groceryText } from '../recipes.js';
 import { shrinkImage } from './progress.js';
+import * as photoAi from '../photo-ai.js';
 
 const TEXT = 'style="width:100%;background:var(--deep);color:var(--ink);border:1px solid var(--line);border-radius:10px;font:inherit;min-height:44px;padding:4px 10px"';
 const EMPTY = { name: '', kcal: '', protein: '', photo: null, editing: null };
@@ -15,6 +16,8 @@ export default function setup(ctx) {
   let flash = null; // {at, text}: a short message next to the button that caused it
   let maxMinutes = 0;
   let shuffle = 0;
+  let estimating = null; // the photo being estimated
+  let setupNote = '';
 
   const $ = (id) => document.getElementById(id);
   const today = () => todayIso();
@@ -73,9 +76,67 @@ export default function setup(ctx) {
       <label class="s">Name<input id="meals-name" type="text" maxlength="80" autocomplete="off" value="${esc(draft.name)}" ${TEXT}></label>
       <div class="steps">${field('kcal', 'Calories', 10000)}${field('protein', 'Protein (g)', 500)}</div>
       <div class="r">${draft.photo ? `${thumb(draft.photo, 72)}<button class="link" data-do="meals.unphoto">Remove photo</button>` : '<label class="btn" style="flex:1">Add a photo<input id="meals-photo" type="file" accept="image/*" data-change="meals.photo" hidden></label>'}</div>
-      <p class="s">Photo calorie estimates come in a later update. Type the numbers yourself for now.</p>
+      ${estimateRow()}
       ${message('form')}<button class="go" data-do="meals.save">${draft.editing ? 'Save change' : 'Add food'}</button>
       ${draft.editing ? '<button class="link" data-do="meals.cancel">Cancel edit</button>' : ''}</div>`;
+  }
+
+  function estimateRow() {
+    if (!photoAi.ready()) return '<p class="s">The photo stays on this phone. Type the numbers yourself, or set up photo estimates in Settings.</p>';
+    if (!draft.photo) return '<p class="s">Add a photo to get a calorie estimate.</p>';
+    if (estimating === draft.photo) return '<p class="why" role="status">Estimating. This can take up to a minute.</p>';
+    return '<button data-do="meals.estimate">Estimate calories</button><p class="s">Sends this photo and the name you typed to the AI service.</p>';
+  }
+
+  // Runs in the background, so it never holds up saving a set.
+  async function runEstimate() {
+    const photo = draft.photo;
+    if (!photo || estimating === photo) return;
+    const before = { kcal: draft.kcal, protein: draft.protein };
+    estimating = photo;
+    redraw();
+    let text;
+    let a = null;
+    try {
+      a = await photoAi.estimate(photo, draft.name.trim());
+      text = a.food ? `About ${num(a.low)} to ${num(a.high)} calories and ${num(a.protein)} g protein: ${a.items.join('; ')}. This is a guess, so check it before you add it.` : 'No food found in that photo. Try another one or type the numbers yourself.';
+    } catch (err) { text = err.message; }
+    if (estimating === photo) estimating = null;
+    // The photo was removed, saved or replaced while waiting.
+    if (draft.photo !== photo) return;
+    keepDraft();
+    if (a?.food) {
+      if (!draft.name.trim()) draft.name = a.name;
+      // Numbers typed while waiting win over the guess.
+      if (draft.kcal === before.kcal && draft.protein === before.protein) Object.assign(draft, { kcal: String(a.kcal), protein: String(a.protein) });
+    }
+    say('form', text);
+    if ($('meals-form')) redraw();
+  }
+
+  function photoSettings() {
+    const s = photoAi.saved();
+    return `<h2>Food photo estimates</h2><div class="c">${photoAi.ready() ? '<p class="ok">Set up on this phone.</p>' : '<p class="s">Optional. Needs your own backend and AI key first.</p>'}
+      <details data-key="photo-ai"><summary>${photoAi.ready() ? 'Change setup' : 'Set up'}</summary><div style="display:grid;gap:10px">
+      <label class="s">Backend address<input id="photo-url" type="url" autocomplete="off" value="${esc(s.url || '')}" placeholder="https://name.workers.dev" ${TEXT}></label>
+      <label class="s">App code (never the AI key)<input id="photo-code" type="password" autocomplete="off" value="${esc(s.code || '')}" ${TEXT}></label>
+      <label class="f"><span>Send a food photo and its name to Anthropic's AI when I tap Estimate calories</span><input id="photo-agree" type="checkbox" style="flex:none" ${s.agreed ? 'checked' : ''}></label>
+      <button class="go" data-do="photo.save">Save and check</button></div></details>
+      <p id="photo-problem" class="why" role="status">${esc(setupNote)}</p>
+      ${photoAi.ready() ? '<button data-do="photo.check">Check spending</button><button class="link" data-do="photo.forget">Turn off photo estimates</button>' : ''}</div>`;
+  }
+
+  // Free check that also shows what has been spent.
+  async function checkBackend() {
+    setupNote = 'Checking.';
+    redraw();
+    try {
+      const u = await photoAi.status();
+      setupNote = `Working. $${u.spent.toFixed(2)} of $${u.cap.toFixed(2)} used this month, ${u.photos} of ${u.daily} photos today.`;
+    } catch (err) { setupNote = err.message; }
+    // Leave the page alone if it changed or someone is typing.
+    if (!$('photo-url') || document.activeElement?.tagName === 'INPUT') return;
+    redraw();
   }
 
   function favouriteCard() {
@@ -212,6 +273,7 @@ export default function setup(ctx) {
   ctx.addCard('food', 15, suggestionCard);
   ctx.addCard('food', 20, targetForm);
   ctx.addCard('food', 30, () => `<div class="c"><h3>Meals</h3>${recipeSection()}${planSection()}${grocerySection()}</div>`);
+  ctx.addCard('settings', 60, photoSettings);
   ctx.addCard('today', 30, todayCard);
   ctx.addCard('today', 35, supplementCard);
 
@@ -251,6 +313,21 @@ export default function setup(ctx) {
       $('meals-form').scrollIntoView({ block: 'center' });
     }),
     'meals.cancel': action(() => { draft = { ...EMPTY }; redraw(); }),
+    'meals.estimate': action(() => { runEstimate(); }),
+    'photo.save': async () => {
+      const url = photoAi.cleanUrl($('photo-url').value);
+      const code = $('photo-code').value.trim();
+      const problem = !url ? 'Type the backend address. It starts with https://'
+        : /^sk-/.test(code) ? 'That looks like an AI key. It belongs in Cloudflare only. Type your app code here.'
+          : code.length < 12 ? 'The app code needs at least 12 characters.'
+            : !$('photo-agree').checked ? 'Tick the box if you agree to send photos.' : '';
+      if (problem) { setupNote = problem; $('photo-problem').textContent = problem; return; }
+      photoAi.save(url, code);
+      document.activeElement?.blur();
+      checkBackend();
+    },
+    'photo.check': async () => { checkBackend(); },
+    'photo.forget': async () => { photoAi.forget(); setupNote = 'Photo estimates are off. Nothing will be sent.'; redraw(); },
     'meals.unphoto': action(() => { draft.photo = null; redraw(); }),
     'meals.delete': action(async (id, wasArmed) => {
       if (wasArmed !== id) { armed = id; return redraw(); }
