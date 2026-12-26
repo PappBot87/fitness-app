@@ -57,7 +57,7 @@ await page.getByRole('heading', { name: 'Full body A' }).waitFor();
 assert.equal(await saved(page).count(), 1);
 assert.equal(await page.getByRole('checkbox').first().isChecked(), true);
 await page.locator('#timer').waitFor();
-assert.ok(await page.locator('#ex-squat-bench img').first().evaluate((i) => i.decode().then(() => i.naturalWidth > 0)));
+assert.ok(await page.locator('#ex-squat-bench video').first().evaluate(async (v) => { while (v.readyState < 2) await new Promise((r) => { setTimeout(r, 50); }); return v.videoWidth > 0; }));
 
 // Edit the saved set, then log one more.
 await page.locator('#ex-squat-bench .set').first().getByLabel('lb', { exact: true }).fill('22.5');
