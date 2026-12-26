@@ -9,6 +9,7 @@ import { generateWeek, DEFAULT_PROFILE, weekIndexFor, todayIso, allowed } from '
 import { EXERCISES, byId } from '../src/exercises.js';
 import { figure } from '../src/figures.js';
 import { secondsLeft } from '../src/timer.js';
+import { weightTrend, intakeAverage, cardioMinutes } from '../src/trends.js';
 import { worker, files } from '../scripts/build-sw.js';
 
 let n = 0;
@@ -36,6 +37,20 @@ test('a schema upgrade keeps existing data', async () => {
   assert.equal(db.version, MIGRATIONS.length + 1);
   assert.equal((await db.get('sets', 'a')).weight, 20);
   assert.equal((await db.get('kv', 'profile')).value.daysPerWeek, 4);
+  db.close();
+});
+
+test('a phone on the first released database upgrades to the current one', async () => {
+  const name = fresh();
+  let db = await openDb({ name, migrations: MIGRATIONS.slice(0, 1) });
+  await db.put('sets', set('a'));
+  const old = await exportData({ version: 1, all: async (s) => (['kv', 'plans', 'sessions', 'sets'].includes(s) ? db.all(s) : undefined) }, '1.0.0');
+  db.close();
+  db = await openDb({ name });
+  assert.equal((await db.get('sets', 'a')).weight, 20);
+  assert.deepEqual(await db.all('body'), []);
+  await importData(db, JSON.parse(JSON.stringify(old)));
+  assert.equal((await db.all('sets')).length, 1);
   db.close();
 });
 
@@ -145,4 +160,15 @@ test('every exercise has a demo and written cues', () => {
 test('sw.js is up to date and lists every app file', () => {
   assert.equal(readFileSync('sw.js', 'utf8'), worker, 'run: node scripts/build-sw.js');
   assert.ok(files.includes('src/app.js') && files.includes('assets/fonts/figtree.woff2'));
+});
+
+test('trends need enough data and ignore today for intake', () => {
+  const body = [0, 4, 8, 12].map((d) => ({ date: `2030-01-${String(d + 1).padStart(2, '0')}`, weight: 100 - d / 7 }));
+  const t = weightTrend(body, '2030-01-13');
+  assert.ok(Math.abs(t.perWeek + 1) < 1e-9);
+  assert.equal(weightTrend(body.slice(0, 3), '2030-01-13').perWeek, null);
+  assert.equal(weightTrend([], '2030-01-13').latest, null);
+  const food = [{ date: '2030-01-12', kcal: 1000, protein: 50 }, { date: '2030-01-12', kcal: 500, protein: 20 }, { date: '2030-01-13', kcal: 100, protein: 1 }];
+  assert.deepEqual(intakeAverage(food, '2030-01-13'), { days: 1, kcal: 1500, protein: 70 });
+  assert.equal(cardioMinutes([{ date: '2030-01-06', minutes: 9 }, { date: '2030-01-07', minutes: 8 }], '2030-01-13'), 8);
 });

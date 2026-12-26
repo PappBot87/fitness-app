@@ -1,5 +1,5 @@
 import { APP_VERSION } from './version.js';
-import { openDb } from './db.js';
+import { openDb, STORES } from './db.js';
 import { byId } from './exercises.js';
 import { figure } from './figures.js';
 import { beach } from './sky.js';
@@ -7,6 +7,10 @@ import { generateWeek, DEFAULT_PROFILE, todayIso, addDays, weekIndexFor } from '
 import { currentWeight, lastPerformance, xpTotal, levelFor, XP_PER_WORKOUT, XP_PER_SET } from './progression.js';
 import { exportData, importData } from './backup.js';
 import { secondsLeft, clock } from './timer.js';
+import progress from './features/progress.js';
+import training from './features/training.js';
+import meals from './features/meals.js';
+import goals from './features/goals.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -25,7 +29,9 @@ let audio = null;
 
 const kv = (key) => S.kv.find((r) => r.key === key)?.value;
 async function load() {
-  S = { kv: await db.all('kv'), plans: await db.all('plans'), sessions: await db.all('sessions'), sets: await db.all('sets') };
+  const next = {};
+  for (const s of STORES) next[s] = await db.all(s);
+  S = next;
 }
 const profile = () => ({ ...DEFAULT_PROFILE, ...kv('profile') });
 const active = () => S.sessions.find((s) => s.status === 'active');
@@ -53,9 +59,37 @@ const nextDayIndex = (plan) => {
   return open.find((i) => plan.days[i].date >= todayIso()) ?? open[0] ?? null;
 };
 
+// ---------- feature modules ----------
+// Each module gets this object once and adds cards to pages, plus its own actions.
+// See docs/DATA.md for the contract.
+const slots = { today: [], week: [], food: [], progress: [], settings: [] };
+const slot = (page) => slots[page].slice().sort((a, b) => a.order - b.order).map((x) => x.html()).join('');
+export const ctx = {
+  get S() { return S; },
+  get db() { return db; },
+  kv,
+  esc,
+  profile,
+  active,
+  currentPlan: () => currentPlan(),
+  prettyDate: (iso) => prettyDate(iso),
+  load,
+  render: (top) => render(top),
+  notify(text) { notice = text; },
+  async put(store, row) { await db.put(store, row); await load(); },
+  async del(store, id) { await db.del(store, id); await load(); },
+  async setKv(key, value) { await db.put('kv', { key, value }); await load(); },
+  addCard(page, order, html) { slots[page].push({ order, html }); },
+  addActions(map) { Object.assign(actions, map); },
+  addChanges(map) { Object.assign(changes, map); },
+};
+
 // ---------- pieces ----------
 const prettyDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const demo = (e) => (e.img
+// A clip at assets/clips/<exercise id>.mp4 replaces the drawing once the exercise has clip: true.
+const demo = (e) => (e.clip
+  ? `<div class="demo clip"><video src="assets/clips/${e.id}.mp4" autoplay loop muted playsinline aria-label="${esc(e.name)} demo"></video></div>`
+  : e.img
   ? `<div class="demo"><img src="assets/ex/${e.img}-relaxation.svg" alt="${esc(e.name)}, first position"><img src="assets/ex/${e.img}-tension.svg" alt="${esc(e.name)}, second position"></div>`
   : `<div class="demo" role="img" aria-label="${esc(e.name)} drawing">${figure(e.art, 0)}${figure(e.art, 1)}</div>`);
 const cues = (e) => `<ul class="s">${e.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
@@ -99,11 +133,14 @@ const views = {
     const card = a ? `<div class="c"><h3>${esc(a.title)} is in progress</h3><button class="go" data-do="go:workout">Resume workout</button></div>`
       : i === null ? '<div class="c"><h3>Week complete</h3><p class="s">Every workout this week is done. Your next week appears on its first day.</p></div>'
         : `<h3>${plan.days[i].date === todayIso() ? "Today's workout" : plan.days[i].date < todayIso() ? 'Catch up' : 'Next workout'}</h3>${dayCard(plan, i, true)}`;
-    return `<div class="hero">${beach()}</div><div class="in">${updateCard()}${levelCard()}${card}${health}</div>`;
+    return `<div class="hero">${beach()}</div><div class="in">${updateCard()}${levelCard()}${card}${slot('today')}${health}</div>`;
   },
   week() {
     const plan = currentPlan();
-    return `<div class="in"><h1>Week ${plan.weekIndex + 1}</h1><p class="s">${esc(prettyDate(plan.startDate))} to ${esc(prettyDate(addDays(plan.startDate, 6)))}</p>${plan.days.map((d, i) => dayCard(plan, i, false)).join('')}</div>`;
+    return `<div class="in"><h1>Week ${plan.weekIndex + 1}</h1><p class="s">${esc(prettyDate(plan.startDate))} to ${esc(prettyDate(addDays(plan.startDate, 6)))}</p>${slot('week')}${plan.days.map((d, i) => dayCard(plan, i, false)).join('')}</div>`;
+  },
+  food() {
+    return `<div class="in"><h1>Food</h1>${slot('food')}</div>`;
   },
   workout() {
     const a = active();
@@ -121,14 +158,14 @@ const views = {
       ${logged ? '' : '<p class="s">Save at least one set to finish.</p>'}
       <button class="link" data-do="discard">${armed === 'discard' ? 'Tap again to delete this workout' : 'Cancel workout'}</button></div>`;
   },
-  history() {
+  progress() {
     const done = S.sessions.filter((s) => s.status === 'done').sort((a, b) => b.startedAt - a.startedAt);
     const ids = [...new Set(S.sets.map((s) => s.exId))].filter((id) => byId[id]?.unit === 'lb');
     const weights = ids.map((id) => {
       const w = currentWeight(id, S.sessions, S.sets, override(id), { repMin: 8, repMax: 12, step: profile().step, max: profile().maxWeight });
       return `<label class="f"><span>${esc(byId[id].name)}</span><span><input type="number" inputmode="decimal" min="0" max="500" value="${esc(w.weight)}" data-change="weight:${id}"> lb</span></label>`;
     }).join('');
-    return `<div class="in"><h1>History</h1>${levelCard()}
+    return `<div class="in"><h1>Progress</h1>${levelCard()}${slot('progress')}
       <h2>Next working weights</h2><div class="c">${weights || '<p class="s">Not enough data yet. Save some sets first.</p>'}</div>
       <h2>Past workouts</h2>${done.length ? done.map((s) => {
         const rows = s.day.exercises.map((ex) => {
@@ -142,6 +179,7 @@ const views = {
     return `<div class="in"><h1>Settings</h1>${updateCard()}
       <h2>Training</h2>${profileForm()}<button class="go" data-do="saveProfile">Save settings</button>
       <p class="s">A week you have already started stays as it is. Changes apply from your next new week.</p>
+      ${slot('settings')}
       <h2>Backup</h2><div class="c"><p class="s">Your data lives only on this phone. Export a copy now and then.</p>
       <button data-do="export">Export backup file</button>
       <label class="btn">Import backup file<input type="file" accept="application/json,.json" data-change="import" hidden></label></div>
@@ -214,7 +252,9 @@ function exerciseCard(a, ex) {
 }
 
 // ---------- rendering ----------
+let shownDay = '';
 function render(top = false) {
+  shownDay = todayIso();
   const open = new Set([...document.querySelectorAll('details[open]')].map((d) => d.dataset.key));
   const ready = Boolean(profile().startDate);
   const name = ready ? view : 'setup';
@@ -222,7 +262,7 @@ function render(top = false) {
   $('view').innerHTML = (notice ? `<div class="in"><p class="health" role="status">${esc(notice)}</p></div>` : '') + views[name]();
   document.querySelectorAll('details').forEach((d) => { if (open.has(d.dataset.key)) d.open = true; });
   $('nav').hidden = !ready;
-  const tabs = [['today', 'Today'], ['week', 'Week'], ['history', 'History'], ['settings', 'Settings']];
+  const tabs = [['today', 'Today'], ['week', 'Week'], ['food', 'Food'], ['progress', 'Progress'], ['settings', 'Settings']];
   $('nav').innerHTML = tabs.map(([v, l]) => `<button data-do="go:${v}" class="${v === name ? 'on' : ''}" ${v === name ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   scrollTo(0, top ? 0 : y);
   tick();
@@ -468,7 +508,8 @@ document.addEventListener('visibilitychange', () => {
   tick();
   keepAwake();
   // A new day or week may have started while the app was in the background.
-  if (!active()) run(async () => { await ensurePlan(); render(); });
+  // Otherwise leave the page alone, so half-typed forms survive a switch to another app.
+  if (!active() && shownDay !== todayIso()) run(async () => { await ensurePlan(); render(); });
 });
 setInterval(tick, 500);
 
@@ -492,6 +533,7 @@ async function registerWorker() {
 }
 
 async function main() {
+  for (const setup of [progress, training, meals, goals]) setup(ctx);
   db = await openDb();
   await load();
   persisted = (await navigator.storage?.persist?.()) || false;

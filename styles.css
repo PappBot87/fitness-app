@@ -40,8 +40,9 @@ input[type=number]{width:96px}
 input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
 .tick{display:flex;gap:10px;align-items:center;justify-content:space-between}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#140b24;padding:6px 4px calc(10px + env(safe-area-inset-bottom));z-index:3}
-nav button{flex:1;background:none;border-radius:0;font-size:14px;color:var(--dim)}
+nav button{flex:1;padding:0 2px;background:none;border-radius:0;font-size:14px;color:var(--dim)}
 nav button.on{background:none;color:var(--ink);box-shadow:inset 0 3px var(--coral)}
 #timer{position:fixed;left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));background:var(--coral);color:#2a1547;border-radius:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;z-index:4;max-width:520px;margin:auto}
 #timer b{font:30px Righteous,system-ui,sans-serif;flex:1}
 #timer button{background:#2a1547}
+.demo.clip>video{animation:none;opacity:1}

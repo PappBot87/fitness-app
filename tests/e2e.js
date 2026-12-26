@@ -2,31 +2,14 @@
 // half way, going offline, backup/restore and an app update. Uses a throwaway
 // browser profile, so no test data is left anywhere.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, extname } from 'node:path';
-import { createRequire } from 'node:module';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { APP_VERSION } from '../src/version.js';
+import { start } from './harness.js';
 
-const { chromium, devices } = createRequire(import.meta.url)('playwright');
-const work = mkdtempSync(join(tmpdir(), 'fit-'));
-const site = join(work, 'site');
-for (const f of ['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'src', 'assets', 'scripts']) cpSync(f, join(site, f), { recursive: true });
-writeFileSync(join(site, 'package.json'), '{"type":"module"}');
-const types = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
-const server = createServer((req, res) => {
-  const path = new URL(req.url, 'http://x').pathname.replace(/^\/$/, '/index.html');
-  try {
-    const body = readFileSync(join(site, path));
-    res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' });
-    res.end(body);
-  } catch { res.writeHead(404); res.end(); }
-}).listen(0);
-const url = `http://localhost:${server.address().port}/`;
+const { site, work, url, context, close } = await start();
 const shots = process.env.SHOTS;
-
-const context = await chromium.launchPersistentContext(join(work, 'profile'), { ...devices['Galaxy S9+'], viewport: { width: 384, height: 824 }, acceptDownloads: true });
 const errors = [];
 const open = async () => {
   const page = await context.newPage();
@@ -103,7 +86,7 @@ await page.getByText('You earned 160 XP').waitFor();
 await page.getByRole('button', { name: 'Week', exact: true }).click();
 await page.getByText('Done', { exact: true }).waitFor();
 await shot(page, 'week');
-await page.getByRole('button', { name: 'History' }).click();
+await page.getByRole('button', { name: 'Progress', exact: true }).click();
 await page.getByText('View and edit sets').click();
 assert.equal(await page.locator('.set').first().getByLabel('lb', { exact: true }).inputValue(), '22.5');
 await shot(page, 'history');
@@ -117,17 +100,17 @@ assert.equal(JSON.parse(readFileSync(backup)).stores.sets.length, 12);
 await context.setOffline(false);
 
 // Ship a new version: the app must not reload by itself, and data must survive.
-writeFileSync(join(site, 'src/version.js'), "export const APP_VERSION = '1.0.1';\n");
+writeFileSync(join(site, 'src/version.js'), "export const APP_VERSION = '9.9.9';\n");
 execFileSync('node', [join(site, 'scripts/build-sw.js')]);
 await page.reload();
 await page.getByRole('button', { name: 'Settings', exact: true }).click();
 await page.getByText('An update is ready').waitFor({ timeout: 20000 });
-await page.getByText('Version 1.0.0').waitFor();
+await page.getByText(`Version ${APP_VERSION}`).waitFor();
 await page.getByRole('button', { name: 'Update now' }).click();
 await page.waitForLoadState('load');
 await page.getByRole('button', { name: 'Settings', exact: true }).click();
-await page.getByText('Version 1.0.1').waitFor({ timeout: 20000 });
-await page.getByRole('button', { name: 'History' }).click();
+await page.getByText('Version 9.9.9').waitFor({ timeout: 20000 });
+await page.getByRole('button', { name: 'Progress', exact: true }).click();
 await page.getByText('View and edit sets').waitFor();
 
 // Restore the backup onto a wiped app.
@@ -142,11 +125,9 @@ await page.evaluate(() => new Promise((res) => {
 await page.reload();
 await page.locator('input[type=file]').setInputFiles(backup);
 await page.getByText('Backup restored.').waitFor();
-await page.getByRole('button', { name: 'History' }).click();
+await page.getByRole('button', { name: 'Progress', exact: true }).click();
 await page.getByText('View and edit sets').waitFor();
 
 assert.deepEqual(errors, []);
-await context.close();
-server.close();
-rmSync(work, { recursive: true, force: true });
+await close();
 console.log('Pretend workout passed. Test data removed.');

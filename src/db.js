@@ -1,7 +1,7 @@
 // On-phone storage. Every schema change is a NEW entry in MIGRATIONS; never edit or
 // remove an old one, so updates keep existing data.
 export const DB_NAME = 'fitness';
-export const STORES = ['kv', 'plans', 'sessions', 'sets'];
+export const STORES = ['kv', 'plans', 'sessions', 'sets', 'body', 'food', 'cardio', 'daily', 'photos', 'reports'];
 
 export const MIGRATIONS = [
   (db) => {
@@ -9,6 +9,10 @@ export const MIGRATIONS = [
     db.createObjectStore('plans', { keyPath: 'id' });
     db.createObjectStore('sessions', { keyPath: 'id' });
     db.createObjectStore('sets', { keyPath: 'id' });
+  },
+  // v2: Stage B. Row shapes are documented in docs/DATA.md.
+  (db) => {
+    for (const s of ['body', 'food', 'cardio', 'daily', 'photos', 'reports']) db.createObjectStore(s, { keyPath: 'id' });
   },
 ];
 
