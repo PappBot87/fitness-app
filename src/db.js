@@ -1,7 +1,7 @@
 // On-phone storage. Every schema change is a NEW entry in MIGRATIONS; never edit or
 // remove an old one, so updates keep existing data.
 export const DB_NAME = 'fitness';
-export const STORES = ['kv', 'plans', 'sessions', 'sets', 'body', 'food', 'cardio', 'daily', 'photos', 'reports'];
+export const STORES = ['kv', 'plans', 'sessions', 'sets', 'body', 'food', 'cardio', 'daily', 'photos', 'reports', 'health'];
 
 export const MIGRATIONS = [
   (db) => {
@@ -14,6 +14,8 @@ export const MIGRATIONS = [
   (db) => {
     for (const s of ['body', 'food', 'cardio', 'daily', 'photos', 'reports']) db.createObjectStore(s, { keyPath: 'id' });
   },
+  // v3: daily numbers from a watch.
+  (db) => { db.createObjectStore('health', { keyPath: 'id' }); },
 ];
 
 const request = (r) => new Promise((res, rej) => {

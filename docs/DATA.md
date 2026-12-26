@@ -15,13 +15,19 @@ Nothing personal goes in this repository, including examples and tests: use obvi
 | `cardio` | `{id, date, at, kind, minutes, effort:'easy'\|'moderate'\|'hard', distance, avgHr, sessionId}`; last three may be null |
 | `daily` | `{id:<date>, date, creatine:bool, shake:bool, sleep:1-5\|null, feel:1-5\|null, sore:bool}`; always merge with the existing row |
 | `photos` | `{id, date, at, image}`; image is a small JPEG data URL |
+| `health` | `{id:<date>, date, source, sleepHours, hrv, restingHr, stress}`; one row a day from the watch; ms, bpm, 0-100; any value may be null. Workout heart rate goes in `cardio.avgHr` |
 | `reports` | `{id:'checkin-<weekStart>', date, ...answers}` |
 
 `kv.nutrition` = `{sex, birthYear, heightIn, activity, pace, kcalOverride, proteinOverride}`
 plus `adjust` (accepted change to maintenance), `reviewedOn`, `dislikes` (list)
 `kv.goals` = `{targetDate, targetWeight, targetWaist, reason, setAt}` or null
 `kv.favourites` = `[{id, name, kcal, protein}]`; `kv.groceries` = `{lunches, dinners, people, picks, items}`
-Also: `profile.place` 'home'|'gym'; `daily.mode` 'planned'|'lighter'; `sessions.place`, `sessions.lighter`; `plans.adapt`, `plans.baseSets`
+Also: `profile.place` 'home'|'gym'; `daily.mode` 'planned'|'lighter'; `sessions.place`, `sessions.lighter`; `plans.adapt`, `plans.baseSets`, `plans.walks` `[{date, minutes}]`
+
+## Watch data
+Whoever fetches it only writes `health` rows (and `cardio.avgHr`). `src/health.js` compares the last 7 days with the
+person's own 28 days before that; `src/adapt.js` uses the result. Nothing changes until there are about 5 weeks of rows.
+Strain can always reduce work. Good numbers can only make the workout walk a little brisker, never past 60% of heart rate reserve.
 
 ## Spotify
 `src/spotify.js` is the only file that talks to the network. Its tokens and the Client ID are in localStorage, never in backups or git. An Android app can replace that one file.

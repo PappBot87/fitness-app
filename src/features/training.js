@@ -30,7 +30,7 @@ export async function syncFinisher(ctx, session, checkId) {
   if (!item) return;
   const id = `cardio-${session.id}-fin-${n}`;
   if (!session.checks[checkId]) await ctx.del('cardio', id);
-  else await ctx.put('cardio', { id, date: session.date, at: Date.now(), kind: item.exId === 'walk' ? 'walk' : 'other', minutes: parseInt(item.target, 10), effort: 'easy', distance: null, avgHr: null, sessionId: session.id });
+  else await ctx.put('cardio', { id, date: session.date, at: Date.now(), kind: item.exId === 'walk' ? 'walk' : 'other', minutes: parseInt(item.target, 10), effort: item.pace === 'steady' ? 'moderate' : 'easy', distance: null, avgHr: null, sessionId: session.id });
 }
 
 export default function setup(ctx) {
@@ -55,8 +55,23 @@ export default function setup(ctx) {
   ctx.addCard('week', 10, () => {
     const plan = ctx.currentPlan();
     if (!plan?.adapt?.reasons?.length) return '';
-    return `<div class="c"><h3>Why this week looks like this</h3><p class="s">Main lifts: ${plan.mainSets} sets. Treadmill: ${plan.walkMinutes} min.</p><ul class="s">${plan.adapt.reasons.map((t) => `<li>${ctx.esc(t)}</li>`).join('')}</ul></div>`;
+    return `<div class="c"><h3>Why this week looks like this</h3><p class="s">Main lifts: ${plan.mainSets} sets. Treadmill: ${plan.walkMinutes} min.${plan.adapt.range ? ` Walking heart rate: about ${plan.adapt.range.join(' to ')}. Slow down if you cannot talk.` : ''}</p><ul class="s">${plan.adapt.reasons.map((t) => `<li>${ctx.esc(t)}</li>`).join('')}</ul></div>`;
   });
+
+  // Rest-day walks. A finished one is a normal cardio row with a stable id, so it counts once.
+  const walkId = (plan, n) => `cardio-${plan.id}-rest-${n}`;
+  const walkRow = (plan, w, n) => {
+    const done = ctx.S.cardio.some((c) => c.id === walkId(plan, n));
+    const rest = w.date === todayIso() && readiness(todayRow(ctx))?.level === 'recover';
+    return `<div class="r"><span><b>${ctx.esc(ctx.prettyDate(w.date))}</b><br><span class="s">${ctx.esc(w.minutes)} min, easy pace</span></span>${w.date > todayIso() ? '' : `<button class="${done ? 'on' : ''}" aria-pressed="${done}" data-do="training.walk:${n}">${done ? 'Done' : 'Mark done'}</button>`}</div>${rest && !done ? '<p class="why">You need recovery today, so skip this walk. That is fine.</p>' : ''}`;
+  };
+  const walkCard = (all) => () => {
+    const plan = ctx.currentPlan();
+    const list = (plan?.walks || []).map((w, n) => [w, n]).filter(([w]) => all || w.date === todayIso());
+    return list.length ? `<div class="c"><h3>${all ? 'Rest-day walks' : 'Easy walk today'}</h3>${list.map(([w, n]) => walkRow(plan, w, n)).join('')}<p class="s">You should be able to talk the whole time. Missing one never counts against you.</p></div>` : '';
+  };
+  ctx.addCard('today', 14, walkCard(false));
+  ctx.addCard('week', 15, walkCard(true));
 
   const cardioCard = () => {
     const rows = [...ctx.S.cardio].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
@@ -113,6 +128,15 @@ export default function setup(ctx) {
       const a = ctx.active();
       if (!a || ctx.S.sets.some((s) => s.sessionId === a.id && s.exId === from)) return;
       await updateSession({ day: swapExercise(a.day, from, to) });
+    },
+
+    async 'training.walk'(n) {
+      const plan = ctx.currentPlan();
+      const w = plan.walks[Number(n)];
+      const id = walkId(plan, n);
+      if (ctx.S.cardio.some((c) => c.id === id)) await ctx.del('cardio', id);
+      else await ctx.put('cardio', { id, date: w.date, at: Date.now(), kind: ctx.profile().equipment.includes('treadmill') ? 'walk' : 'other', minutes: w.minutes, effort: 'easy', distance: null, avgHr: null, sessionId: null });
+      ctx.render();
     },
 
     async 'training.cardioSave'() {

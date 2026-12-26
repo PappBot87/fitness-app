@@ -8,7 +8,7 @@ export const DAY_OFFSETS = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 2, 4, 6], 5: [0, 1,
 export const DEFAULT_PROFILE = {
   startDate: null, daysPerWeek: 4, minutes: 50,
   equipment: ['dumbbells', 'bench', 'incline', 'treadmill'],
-  protect: [], step: 5, maxWeight: 90,
+  protect: [], step: 5, maxWeight: 90, restWalks: true,
 };
 
 const utc = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); };
@@ -119,6 +119,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
     : adapt ? clamp(prevWalk + Math.min(2, adapt.walkDelta), 5, 25)
       : consistent ? Math.min(25, prevWalk + 1) : prevWalk;
   const bump = adapt?.rirBump ? 1 : 0;
+  const steady = adapt?.pace === 'steady';
 
   const startDate = addDays(profile.startDate, weekIndex * 7);
   const days = DAY_OFFSETS[profile.daysPerWeek].map((offset, dayIndex) => {
@@ -150,7 +151,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
         { exId: 'air-squat', target: '10 reps' },
       ],
       exercises,
-      finisher: [{ exId: cardio, target: `${walkMinutes} min` }],
+      finisher: [{ exId: cardio, target: `${walkMinutes} min`, ...(steady && { pace: 'steady' }) }],
       cooldown: [
         { exId: 'chest-stretch', target: '30 sec' },
         { exId: 'ham-stretch', target: '30 sec each side' },
@@ -161,6 +162,12 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
   });
 
   const plan = { id: `week-${weekIndex}`, weekIndex, startDate, mainSets, walkMinutes, generator: GENERATOR_VERSION, days };
-  if (adapt) Object.assign(plan, { baseSets, adapt });
+  if (adapt) {
+    // Easy walks on the first and last rest day, which spreads them out.
+    const offsets = DAY_OFFSETS[profile.daysPerWeek];
+    const rest = [1, 2, 3, 4, 5, 6].filter((n) => !offsets.includes(n));
+    const chosen = profile.restWalks === false || !adapt.restWalks ? [] : [...new Set([rest[0], rest.at(-1)])].slice(0, adapt.restWalks);
+    Object.assign(plan, { baseSets, adapt, walks: chosen.map((n) => ({ date: addDays(startDate, n), minutes: 20 })) });
+  }
   return plan;
 }

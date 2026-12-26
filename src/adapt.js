@@ -3,6 +3,7 @@
 import { addDays, daysBetween, adherence, isMain } from './generator.js';
 import { byId } from './exercises.js';
 import { dailyTarget } from './nutrition.js';
+import { healthSignal, heartRange } from './health.js';
 import { weightTrend, intakeAverage, cardioMinutes } from './trends.js';
 
 const recent = (rows, today, days) => rows.filter((r) => r.date > addDays(today, -days) && r.date <= today);
@@ -31,10 +32,10 @@ export function liftingTrend(sessions, sets, today) {
   return up >= lifts.length / 2 ? 'up' : 'flat';
 }
 
-export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sessions = [], sets = [], body = [], food = [], cardio = [], daily = [], nutrition = null, goals = null }) {
+export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sessions = [], sets = [], body = [], food = [], cardio = [], daily = [], health = [], nutrition = null, goals = null }) {
   const reasons = [];
   const lastDeload = previousPlan?.adapt?.lastDeload ?? null;
-  const out = (o = {}) => ({ setsDelta: 0, walkDelta: 0, rirBump: 0, deload: false, ...o, reasons, lastDeload: o.deload ? weekIndex : lastDeload });
+  const out = (o = {}) => ({ setsDelta: 0, walkDelta: 0, rirBump: 0, deload: false, restWalks: 2, pace: 'easy', ...o, reasons, lastDeload: o.deload ? weekIndex : lastDeload });
 
   const done = adherence(previousPlan, sessions);
   const week = recent(daily, today, 7);
@@ -43,16 +44,22 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
   const lowFeel = week.some((d) => d.feel != null && d.feel <= 2);
   const poorDays = week.filter((d) => d.sore || (d.sleep != null && d.sleep <= 2) || (d.feel != null && d.feel <= 2)).length;
 
+  // Watch data, once there is some. It can always hold work back; it can only add easy steps.
+  const watch = healthSignal(health, today);
+  const strained = watch.level === 'strained';
+
   if (weekIndex < 2) {
     reasons.push(weekIndex === 0 ? 'Week 1 is a gentle start. Learn the moves and stop well short of your limit.' : 'Week 2 stays gentle so your body can get used to training.');
     let walkDelta = weekIndex === 1 && done >= 0.75 ? 1 : 0;
     if (walkDelta && (sore || badSleep || lowFeel)) walkDelta = 0;
     if (walkDelta) reasons.push('You did your workouts, so the walk is 1 minute longer.');
-    return out({ walkDelta });
+    const rough = sore || badSleep || lowFeel || watch.level === 'strained';
+    if (weekIndex === 1 && rough) reasons.push('No rest-day walks this week, so you can recover.');
+    return out({ walkDelta, restWalks: weekIndex === 0 || rough ? 0 : 2 });
   }
   if (previousPlan && previousPlan.weekIndex < weekIndex - 1) {
     reasons.push('You had some time off. This week is easier so you can ease back in.');
-    return out({ setsDelta: 2 - (previousPlan.baseSets ?? previousPlan.mainSets ?? 2), rirBump: 1 });
+    return out({ setsDelta: 2 - (previousPlan.baseSets ?? previousPlan.mainSets ?? 2), rirBump: 1, restWalks: strained ? 0 : 2 });
   }
 
   const trend = weightTrend(body, today);
@@ -120,13 +127,36 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
     reasons.push(`You reported ${why} this week, so no extra work is added.`);
   }
 
-  const tired = poorDays >= 3;
+  if (strained) {
+    holdSets();
+    reasons.push(`Your watch shows some strain: ${watch.flags.join(', and ')}. No extra work this week.`);
+  }
+
+  const tired = poorDays >= 3 || (strained && poorDays >= 1);
   const stalled = lifting === 'stalled' && (lastDeload === null || weekIndex - lastDeload >= 4);
   const deload = tired || stalled;
   if (deload) {
     setsDelta = Math.min(setsDelta, 0);
     walkDelta = 0;
     reasons.push(tired ? 'Several days of poor recovery, so this is a lighter week.' : 'Your lifts have stopped moving up, so this is a lighter week to recover.');
+  }
+
+  // Rest-day walks go first when recovery is poor.
+  const warned = strained || sore || badSleep || lowFeel || deload || fastLoss || lowIntake;
+  const restWalks = warned ? 0 : 2;
+  if (warned && profile.restWalks !== false) reasons.push('No rest-day walks this week, so you can recover.');
+
+  // A brisker walk needs 4 weeks of training, good attendance and watch numbers at or better than normal.
+  const zone = heartRange('easy', nutrition?.birthYear, watch.baseline.restingHr, today);
+  const pulse = recent(cardio, today, 14).filter((c) => c.effort === 'easy' && c.kind === 'walk' && c.avgHr > 0).map((c) => c.avgHr);
+  const pushing = zone && pulse.length >= 3 && pulse.reduce((a, b) => a + b, 0) / pulse.length > zone[1] + 5;
+  const pace = watch.level === 'good' && zone && !pushing && !warned && lifting !== 'down' && weekIndex >= 4 && done >= 0.75 ? 'steady' : 'easy';
+  if (pushing) {
+    walkDelta = 0;
+    reasons.push('Your heart rate ran high on easy walks. Slow down a little; the time stays the same.');
+  } else if (pace === 'steady') {
+    walkDelta = 0;
+    reasons.push('Your watch numbers look good, so the workout walk is a little brisker this week, not longer.');
   }
 
   // Said last, once every warning has had its turn, so it never contradicts them.
@@ -139,7 +169,7 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
     !week.some((d) => d.sleep != null) && 'recovery checks',
   ].filter(Boolean);
   if (missing.length) reasons.push(`Not enough data yet for: ${missing.join(', ')}.`);
-  return out({ setsDelta, walkDelta, rirBump: deload ? 1 : 0, deload });
+  return out({ setsDelta, walkDelta, rirBump: deload ? 1 : 0, deload, restWalks, pace, range: heartRange(pace, nutrition?.birthYear, watch.baseline.restingHr, today) });
 }
 
 // What today's sleep, feel and soreness answers suggest. null until sleep and feel are answered.

@@ -58,7 +58,7 @@ async function ensurePlan() {
     const previousPlan = S.plans.filter((x) => x.weekIndex < index).sort((a, b) => b.weekIndex - a.weekIndex)[0] || null;
     const adapt = adaptPlan({
       profile: p, today: todayIso(), weekIndex: index, previousPlan, sessions: S.sessions, sets: S.sets, body: S.body,
-      food: S.food, cardio: S.cardio, daily: S.daily, nutrition: kv('nutrition'), goals: kv('goals'),
+      food: S.food, cardio: S.cardio, daily: S.daily, health: S.health, nutrition: kv('nutrition'), goals: kv('goals'),
     });
     plan = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions, adapt });
     await db.put('plans', plan);
@@ -129,7 +129,7 @@ function dayCard(plan, i, open) {
         : `<button class="go" data-do="start:${i}">Start workout</button>`;
   const list = d.exercises.map((ex) => `<details data-key="${plan.id}-${i}-${ex.exId}"><summary>${esc(byId[ex.exId].name)}</summary><p class="s">${target(ex)}</p>${demo(byId[ex.exId])}${cues(byId[ex.exId])}</details>`).join('');
   return `<div class="c"><div class="r"><h3>${esc(prettyDate(d.date))} · ${esc(d.title)}</h3>${status}</div>
-    <p class="s">${d.exercises.length} exercises, warm-up, ${esc(d.finisher[0].target)} easy ${d.finisher[0].exId === 'march' ? 'march' : 'walk'} and cooldown</p>${lighter ? '<p class="why">Lighter version, as you chose today.</p>' : ''}${button}
+    <p class="s">${d.exercises.length} exercises, warm-up, ${esc(d.finisher[0].target)} ${d.finisher[0].pace === 'steady' ? 'brisk' : 'easy'} ${d.finisher[0].exId === 'march' ? 'march' : 'walk'} and cooldown</p>${lighter ? '<p class="why">Lighter version, as you chose today.</p>' : ''}${button}
     ${open ? list : `<details data-key="${plan.id}-${i}"><summary>See exercises</summary><div>${list}</div></details>`}</div>`;
 }
 
@@ -164,7 +164,7 @@ const views = {
     const block = (title, items, key) => `<h2>${title}</h2><div class="c">${items.map((it, n) => {
       const e = byId[it.exId];
       const id = `${key}-${n}`;
-      return `<div><label class="tick"><span><b>${esc(e.name)}</b> <span class="s">${esc(it.target)}</span></span><input type="checkbox" data-change="check:${id}" ${a.checks[id] ? 'checked' : ''}></label>${howTo(e, `w-${id}`)}</div>`;
+      return `<div><label class="tick"><span><b>${esc(e.name)}</b> <span class="s">${esc(it.target)}${it.pace === 'steady' ? ', a little brisker. You can still talk.' : ''}</span></span><input type="checkbox" data-change="check:${id}" ${a.checks[id] ? 'checked' : ''}></label>${howTo(e, `w-${id}`)}</div>`;
     }).join('')}</div>`;
     return `<div class="in"><h1>${esc(a.title)}</h1>${health}${a.lighter ? '<p class="why">Lighter workout: take it easy and stop well short of your limit.</p>' : ''}${slot('workout')}${placeChips(ctx)}${block('Warm-up', a.day.warmup, 'warm')}
       <h2>Lifts</h2>${a.day.exercises.map((ex) => exerciseCard(a, ex)).join('')}
@@ -221,6 +221,7 @@ function profileForm() {
     <h3>Equipment</h3>${[['dumbbells', 'Dumbbells'], ['bench', 'Bench'], ['incline', 'Bench inclines'], ['treadmill', 'Treadmill']].map(([v, l]) => check('equipment', v, l, p.equipment.includes(v))).join('')}
     <label class="f"><span>Heaviest dumbbell (lb)</span><input type="number" name="maxWeight" inputmode="numeric" min="5" max="200" value="${esc(p.maxWeight)}"></label>
     <label class="f"><span>Smallest weight jump (lb)</span><select name="step">${opts([2.5, 5, 10], p.step)}</select></label>
+    ${check('restWalks', 'yes', 'Easy walks on 2 rest days (from week 2)', p.restWalks !== false)}
     <h3>Go easy on</h3>${['shoulder', 'knee', 'lower back'].map((v) => check('protect', v, v[0].toUpperCase() + v.slice(1), p.protect.includes(v))).join('')}
     <p class="s">Ticked areas remove the moves that stress them most. This is not medical advice.</p></form>`;
 }
@@ -340,6 +341,7 @@ const actions = {
       startDate: old.startDate || f.get('startDate') || todayIso(),
       equipment: f.getAll('equipment'),
       protect: f.getAll('protect'),
+      restWalks: f.has('restWalks'),
       step: Number(f.get('step')),
       maxWeight: Math.max(5, Number(f.get('maxWeight')) || 90),
     };

@@ -84,6 +84,17 @@ await tab('Week');
 await page.getByRole('heading', { name: 'Week 2' }).waitFor();
 await page.getByText('Why this week looks like this').waitFor();
 await page.getByText('the walk is 1 minute longer').waitFor();
+await page.getByRole('heading', { name: 'Rest-day walks' }).waitFor();
+await page.clock.setFixedTime(new Date('2030-01-14T10:00:00'));
+await page.reload();
+await page.getByRole('heading', { name: 'Easy walk today' }).waitFor();
+await page.getByRole('button', { name: 'Mark done' }).click();
+await page.locator('.training-entry').getByText('20 min, easy').waitFor();
+await page.getByRole('button', { name: 'Done', exact: true }).click();
+await page.getByRole('button', { name: 'Mark done' }).waitFor();
+assert.equal(await page.locator('.training-entry').getByText('20 min, easy').count(), 0);
+await page.getByRole('button', { name: 'Mark done' }).click();
+await page.getByRole('button', { name: 'Done', exact: true }).waitFor();
 await tab('Progress');
 // 20 lb and easy, then stepped up set by set and day by day: the app now suggests more.
 assert.ok(Number(await page.locator('[data-change="weight:squat-bench"]').inputValue()) > 20);
