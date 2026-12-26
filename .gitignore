@@ -1,0 +1,4 @@
+node_modules/
+*.backup.json
+fitness-backup-*.json
+test-results/

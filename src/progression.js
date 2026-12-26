@@ -1,0 +1,51 @@
+// Offline rules that turn logged sets into the next target.
+// rir = "reps left in the tank" at the end of a set (0 = nothing left, 4 = four or more).
+export const XP_PER_WORKOUT = 100;
+export const XP_PER_SET = 5;
+export const XP_PER_LEVEL = 500;
+
+export function nextWeight(sets, { repMax, repMin, step = 5, max = 90 }) {
+  if (!sets.length) return null;
+  const top = Math.max(...sets.map((s) => s.weight));
+  const work = sets.filter((s) => s.weight === top);
+  const clamp = (w) => Math.min(max, Math.max(0, w));
+  if (work.some((s) => s.reps < repMin || s.rir === 0)) {
+    return { weight: clamp(top - step), why: 'Last time was very hard, so go a little lighter.' };
+  }
+  if (work.every((s) => s.rir >= 4) || work.every((s) => s.reps >= repMax && s.rir >= 2)) {
+    if (top >= max) return { weight: max, why: 'You are at your heaviest dumbbell. Add reps instead.' };
+    return { weight: clamp(top + step), why: 'Last time looked easy, so try a bit heavier.' };
+  }
+  return { weight: top, why: 'Same as last time. Aim for one more rep.' };
+}
+
+// Sets of an exercise from the most recent session that has any.
+export function lastPerformance(exId, sessions, sets, excludeSessionId) {
+  const ordered = sessions
+    .filter((s) => s.id !== excludeSessionId)
+    .sort((a, b) => b.startedAt - a.startedAt);
+  for (const session of ordered) {
+    const mine = sets.filter((s) => s.sessionId === session.id && s.exId === exId).sort((a, b) => a.n - b.n);
+    if (mine.length) return { session, sets: mine };
+  }
+  return null;
+}
+
+// The working weight to show: a manual correction wins until you train that exercise again.
+export function currentWeight(exId, sessions, sets, override, rules, excludeSessionId) {
+  const last = lastPerformance(exId, sessions, sets, excludeSessionId);
+  if (override && (!last || override.at > last.session.startedAt)) {
+    return { weight: override.weight, why: 'You set this weight yourself.', last };
+  }
+  if (!last) return { weight: null, why: '', last: null };
+  return { ...nextWeight(last.sets, rules), last };
+}
+
+export function xpTotal(sessions, sets) {
+  return sessions.filter((s) => s.status === 'done').reduce((sum, s) => {
+    const n = sets.filter((x) => x.sessionId === s.id).length;
+    return n ? sum + XP_PER_WORKOUT + n * XP_PER_SET : sum;
+  }, 0);
+}
+
+export const levelFor = (xp) => ({ level: Math.floor(xp / XP_PER_LEVEL) + 1, into: xp % XP_PER_LEVEL, size: XP_PER_LEVEL });
