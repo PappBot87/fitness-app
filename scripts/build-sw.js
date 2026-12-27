@@ -1,9 +1,10 @@
 // Writes sw.js with the list of files to keep for offline use. Run after any change.
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { APP_VERSION } from '../src/version.js';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const walk = (dir) => readdirSync(root + dir).flatMap((f) => (statSync(`${root}${dir}/${f}`).isDirectory() ? walk(`${dir}/${f}`) : [`${dir}/${f}`]));
 export const files = ['index.html', 'styles.css', 'manifest.webmanifest', ...walk('src'), ...walk('assets').filter((f) => !/\.(md|txt)$/.test(f))].sort();
 const hash = createHash('sha256');
