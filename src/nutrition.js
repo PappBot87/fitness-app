@@ -1,4 +1,4 @@
-// Daily calorie and protein targets. Pure functions. These are estimates, not medical advice.
+// Daily calorie, protein, fat, carb and fibre targets. Pure functions. These are estimates, not medical advice.
 import { addDays, daysBetween } from './generator.js';
 import { weightTrend, intakeAverage } from './trends.js';
 
@@ -26,6 +26,21 @@ export const latestWeight = (bodyRows, today) => bodyRows
   .filter((r) => r.weight > 0 && r.date <= today)
   .sort((a, b) => a.date.localeCompare(b.date)).at(-1)?.weight ?? null;
 
+// The weight the targets use: the average of the last 7 days when there are 3 or more
+// weigh-ins in them, so one reading cannot swing the target. Otherwise the latest one.
+export function targetWeight(bodyRows, today) {
+  const week = bodyRows.filter((r) => r.weight > 0 && r.date <= today && r.date > addDays(today, -7));
+  if (week.length >= 3) return { weightLb: week.reduce((n, r) => n + r.weight, 0) / week.length, averaged: true };
+  return { weightLb: latestWeight(bodyRows, today), averaged: false };
+}
+
+// Estimates. Fat is about 30% of calories and at least 0.6 g per kg of body weight.
+export const fatTarget = (kcal, weightLb) => Math.round(Math.max((0.3 * kcal) / 9, (0.6 * weightLb) / 2.20462));
+// Carbs are whatever calories are left after protein (4 per g) and fat (9 per g).
+export const carbTarget = (kcal, protein, fat) => Math.max(0, Math.round((kcal - 4 * protein - 9 * fat) / 4));
+// 14 g of fibre per 1000 calories.
+export const fibreTarget = (kcal) => Math.round((14 * kcal) / 1000);
+
 // Mifflin-St Jeor resting burn.
 export function restingBurn({ sex, age, heightIn, weightLb }) {
   return 10 * (weightLb / 2.20462) + 6.25 * heightIn * 2.54 - 5 * age + (sex === 'male' ? 5 : -161);
@@ -44,7 +59,7 @@ function missingFor(n, weightLb, age) {
 // Also returns bmr, maintenance and `limited` (a safety limit changed the number).
 export function dailyTarget(nutrition, bodyRows, today) {
   const n = nutrition || {};
-  const weightLb = latestWeight(bodyRows || [], today);
+  const { weightLb, averaged } = targetWeight(bodyRows || [], today);
   const age = Number(today.slice(0, 4)) - n.birthYear;
   const missing = missingFor(n, weightLb, age);
   if (missing.length) return { kcal: null, protein: null, missing };
@@ -58,7 +73,8 @@ export function dailyTarget(nutrition, bodyRows, today) {
   const protein = n.proteinOverride > 0
     ? Math.min(400, Math.round(n.proteinOverride))
     : Math.min(PROTEIN_CAP, Math.round((1.6 * weightLb) / 2.20462 / 5) * 5);
-  return { kcal, protein, missing, bmr: Math.round(bmr), maintenance: Math.round(maintenance), limited: up10(wanted) < floor };
+  const fat = fatTarget(kcal, weightLb);
+  return { kcal, protein, fat, carbs: carbTarget(kcal, protein, fat), fibre: fibreTarget(kcal), averaged, missing, bmr: Math.round(bmr), maintenance: Math.round(maintenance), limited: up10(wanted) < floor };
 }
 
 // Compares the formula with what really happened. Returns {change, reason} or null. Never applies itself.

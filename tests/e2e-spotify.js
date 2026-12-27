@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { start } from './harness.js';
+import { start, rows } from './harness.js';
 
 const app = await start();
 const { context, url } = app;
@@ -47,6 +47,7 @@ const page = await context.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(url);
 await page.getByRole('button', { name: 'Create my plan' }).click();
+const settings = async () => { await page.locator('#nav').getByRole('button', { name: 'Today', exact: true }).click(); await tab('Settings'); };
 const tab = (n) => page.getByRole('button', { name: n, exact: true }).click();
 await tab('Settings');
 await page.getByLabel('Client ID').fill('nope');
@@ -80,13 +81,14 @@ assert.ok(calls.includes('PUT /player/play?device_id=phone {"context_uri":"spoti
 // A slow or broken Spotify never blocks saving a set.
 delay = 3000;
 await music.getByRole('button', { name: 'Next song' }).click();
-const set = page.locator('.set').first();
-await set.getByLabel('lb', { exact: true }).fill('20');
-await set.getByRole('button', { name: '3', exact: true }).click();
+await page.locator('.dock button').click();
+await page.locator('.dock').getByRole('button', { name: 'Log set' }).click();
 const t0 = Date.now();
-await set.getByRole('button', { name: 'Save set' }).click();
-await page.locator('.set.done').waitFor();
+await page.locator('dialog [data-sheet="weight"]').fill('20');
+await page.locator('dialog').getByRole('button', { name: 'Log set' }).click();
+await page.locator('.set-row.saved').waitFor();
 assert.ok(Date.now() - t0 < 2000);
+assert.equal((await rows(page, 'sets')).length, 1);
 delay = 0;
 fail = 403;
 await music.getByRole('button', { name: 'Next song' }).click();
@@ -98,11 +100,10 @@ await music.getByRole('button', { name: 'Next song' }).click();
 await music.getByText('No internet').waitFor();
 await context.setOffline(false);
 
-await tab('Settings');
+await settings();
 const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export backup file' }).click()]);
 const { readFileSync } = await import('node:fs');
 assert.equal(/"a1"|"a2"|"r1"|0123456789abcdef/.test(readFileSync(await download.path(), 'utf8')), false);
-await tab('Settings');
 await tab('Disconnect');
 await page.getByRole('button', { name: 'Connect Spotify' }).or(page.getByText('Finish your workout before connecting')).waitFor();
 assert.deepEqual(errors, []);

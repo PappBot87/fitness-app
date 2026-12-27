@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays } from '../src/generator.js';
-import { dailyTarget, maintenanceSuggestion, restingBurn } from '../src/nutrition.js';
+import { dailyTarget, maintenanceSuggestion, restingBurn, targetWeight, fatTarget, carbTarget, fibreTarget } from '../src/nutrition.js';
+import { mealForHour, foodValues, perServingText, dayTotals, weekPattern, lookupBarcode } from '../src/food-math.js';
+import { portionDiff, usualFor, rememberPortion, forgetPortion } from '../src/portions.js';
 import { RECIPES, INGREDIENTS, recipeById, perServing, filterRecipes, parseDislikes, planWeek, storagePlan, prepSteps, groceryList, amountText, groceryText } from '../src/recipes.js';
 
 // Made-up values.
@@ -41,6 +43,58 @@ test('safety limits', () => {
   assert.equal(target({ proteinOverride: 220 }).protein, 220);
   assert.equal(target({ kcalOverride: 3200 }).kcal, 3200);
   assert.equal(target({ birthYear: 2015, pace: 'steady' }).kcal, target({ birthYear: 2015 }).kcal);
+});
+
+test('fat, carbs and fibre are estimated from the calorie target', () => {
+  assert.equal(fatTarget(2400, 180), 80); // 30% of calories
+  assert.equal(fatTarget(1500, 250), 68); // the 0.6 g per kg floor wins
+  assert.equal(carbTarget(2400, 160, 80), 260);
+  assert.equal(carbTarget(1200, 300, 80), 0);
+  assert.equal(fibreTarget(2400), 34);
+  const t = target();
+  assert.deepEqual([t.fat, t.carbs, t.fibre], [fatTarget(t.kcal, 200), carbTarget(t.kcal, t.protein, t.fat), fibreTarget(t.kcal)]);
+});
+
+test('one weigh-in cannot swing the target', () => {
+  const week = [200, 200, 200].map((weight, i) => ({ date: addDays(TODAY, -3 + i), weight }));
+  const spike = [...week, { date: TODAY, weight: 212 }];
+  assert.deepEqual(targetWeight(spike, TODAY), { weightLb: 203, averaged: true });
+  assert.equal(target({}, spike).kcal, target({}, [{ date: TODAY, weight: 203 }]).kcal);
+  assert.equal(target({}, spike).protein, target({}, [{ date: TODAY, weight: 203 }]).protein);
+  // Fewer than 3 in the last 7 days: the latest one is used. Older and future ones do not count.
+  const two = [{ date: addDays(TODAY, -7), weight: 190 }, { date: addDays(TODAY, -2), weight: 200 }, { date: TODAY, weight: 204 }, { date: addDays(TODAY, 1), weight: 150 }];
+  assert.deepEqual(targetWeight(two, TODAY), { weightLb: 204, averaged: false });
+});
+
+test('servings scale the food and unknown macros stay unknown', () => {
+  assert.deepEqual(foodValues({ kcal: '200', protein: '10.5', carbs: '', fat: '0' }, '1.5'), { kcal: 300, protein: 15.8, carbs: null, fat: 0, fibre: null });
+  assert.equal(foodValues({ kcal: '' }), null);
+  assert.equal(foodValues({ kcal: '6000' }, 2), null);
+  assert.equal(foodValues({ kcal: '100', protein: '-1' }), null);
+  assert.equal(foodValues({ kcal: '100' }, 0), null);
+  assert.deepEqual(perServingText({ kcal: 300, protein: 15, carbs: null, servings: 1.5 }), { kcal: '200', protein: '10', carbs: '', fat: '', fibre: '' });
+  const sum = dayTotals([{ kcal: 100, protein: 10, carbs: 5 }, { kcal: 50, protein: null }]);
+  assert.deepEqual([sum.kcal, sum.protein, sum.carbs, sum.fat, sum.unknown.protein, sum.unknown.carbs, sum.unknown.fat], [150, 10, 5, null, 1, 1, 2]);
+  assert.deepEqual([7, 12, 19, 16, 23].map(mealForHour), ['breakfast', 'lunch', 'dinner', 'snack', 'snack']);
+});
+
+test('the weekly pattern needs 4 logged days', () => {
+  const row = (back, kcal, protein, meal) => ({ date: addDays(TODAY, -back), kcal, protein, meal });
+  const three = [row(1, 900, 100, 'lunch'), row(2, 900, 100, 'lunch'), row(3, 900, 100, 'lunch'), row(0, 900, 100), row(8, 900, 100)];
+  assert.deepEqual(weekPattern(three, TODAY, 90), { logged: 3 });
+  const four = [...three, row(4, 300, null, 'dinner'), row(1, 1300, 50, 'dinner')];
+  assert.deepEqual(weekPattern(four, TODAY, 120), { logged: 4, full: 3, kcal: 1333, proteinDays: 1, topMeal: 'Lunch' });
+  assert.equal(weekPattern(four, TODAY).proteinDays, null);
+});
+
+test('portions and barcodes', () => {
+  assert.equal(portionDiff(200, 2, 1.5), -100);
+  assert.equal(portionDiff(NaN, 2, 1), null);
+  const memory = rememberPortion({}, ' Test Oats ', 1.5);
+  assert.equal(usualFor(memory, 'test oats'), 1.5);
+  assert.equal(usualFor(memory, 'constructor'), null);
+  assert.deepEqual(forgetPortion(memory, 'TEST OATS'), {});
+  assert.equal(lookupBarcode('0000000000000'), null);
 });
 
 const days = (n, fn) => Array.from({ length: n }, (_, i) => fn(addDays(TODAY, -n + i), i));

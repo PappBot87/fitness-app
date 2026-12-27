@@ -101,8 +101,11 @@ export function adherence(previousPlan, sessions) {
   return finished.size / previousPlan.days.length;
 }
 
+// Reps and rest for the main lifts in each kind of 4-week block (named in src/coach.js).
+const STYLES = { base: { reps: [8, 12], rest: 90 }, muscle: { reps: [8, 12], rest: 90 }, strength: { reps: [6, 10], rest: 105 }, cardio: { reps: [10, 15], rest: 60 } };
+
 // adapt (from src/adapt.js) decides how the week moves; without it, only attendance counts.
-export function generateWeek({ profile, weekIndex, previousPlan = null, sessions = [], adapt = null }) {
+export function generateWeek({ profile, weekIndex, previousPlan = null, sessions = [], adapt = null, focus = null, swaps = {}, reps = {} }) {
   const done = adherence(previousPlan, sessions);
   const consistent = done !== null && done >= 0.75;
   const block = Math.floor(weekIndex / 4);
@@ -122,23 +125,29 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
   const bump = adapt?.rirBump ? 1 : 0;
   const steady = adapt?.pace === 'steady';
 
+  const style = STYLES[focus] || STYLES.base;
   const startDate = addDays(profile.startDate, weekIndex * 7);
   const days = DAY_OFFSETS[profile.daysPerWeek].map((offset, dayIndex) => {
     const type = dayIndex % 2;
     const exercises = [];
     for (const [slot, pool] of SLOTS) {
       if (profile.minutes < 40 && slot === 'extra') continue;
-      const id = pick(pool, profile, slot === 'extra' ? block * 2 + type : block + type);
+      let id = pick(pool, profile, slot === 'extra' ? block * 2 + type : block + type);
       if (!id) continue;
+      // Accepted swaps stay in place until they run out, unless your settings now rule the new move out.
+      if (swaps[id] && allowed(swaps[id], profile)) id = swaps[id];
       const e = byId[id];
       const main = slot !== 'extra' && slot !== 'core';
+      // Presses keep the higher rep range when the shoulder needs care, and body weight moves always do.
+      const range = reps[id] || (main && e.unit === 'lb' && !(slot === 'push' && profile.protect.includes('shoulder')) ? style.reps : [8, 12]);
       exercises.push({
         exId: id,
         sets: main ? mainSets : 2,
-        repMin: e.unit === 'sec' ? 15 : 8,
-        repMax: e.unit === 'sec' ? 30 : 12,
+        repMin: e.unit === 'sec' ? 15 : range[0],
+        repMax: e.unit === 'sec' ? 30 : range[1],
         rir: gentle || bump ? '3 to 4' : '2 to 3',
-        rest: main ? 90 : 60,
+        rest: main ? style.rest : 60,
+        ...(reps[id] && { slow: true }),
       });
     }
     const cardio = profile.equipment.includes('treadmill') ? 'walk' : 'march';
@@ -163,6 +172,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
   });
 
   const plan = { id: `week-${weekIndex}`, weekIndex, startDate, mainSets, walkMinutes, generator: GENERATOR_VERSION, days };
+  if (focus) plan.focus = focus;
   if (adapt) {
     // Easy walks on the first and last rest day, which spreads them out.
     const offsets = DAY_OFFSETS[profile.daysPerWeek];

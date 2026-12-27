@@ -3,6 +3,7 @@ import { openDb, STORES } from './db.js';
 import { byId } from './exercises.js';
 import { generateWeek, DEFAULT_PROFILE, todayIso, addDays, weekIndexFor, placeDay } from './generator.js';
 import { adaptPlan, lightenDay } from './adapt.js';
+import { proposeChanges, applyAnswers, planOptions, OBJECTIVES } from './coach.js';
 import { xpTotal, levelFor } from './progression.js';
 import { exportData, importData } from './backup.js';
 import { secondsLeft, clock } from './timer.js';
@@ -18,6 +19,8 @@ import training from './features/training.js';
 import meals from './features/meals.js';
 import goals from './features/goals.js';
 import recovery from './features/recovery.js';
+import { listCopies, saveCopy, readCopy } from './autosave.js';
+import coach from './features/coach.js';
 import music, { finishSignIn } from './features/music.js';
 
 const $ = (id) => document.getElementById(id);
@@ -47,7 +50,39 @@ function dayShown(plan, i, lighter) {
   return lighter ? lightenDay(day) : day;
 }
 
+// ---------- automatic copies ----------
+let copies = [];
+async function autosave(name = `day-${todayIso()}`) {
+  try {
+    if (!profile().startDate) return;
+    await saveCopy(name, await exportData(db, APP_VERSION));
+    copies = await listCopies();
+  } catch (err) { console.warn('No automatic copy', err); }
+}
+async function restore(data) {
+  await autosave('before-import');
+  await importData(db, data);
+  await load();
+  await ensurePlan();
+  show('today');
+  notice = 'Backup restored.';
+}
+
 // ---------- plans ----------
+// The week from its rules, its settings and your answers. The same inputs always give the same week.
+function buildPlan({ id, weekIndex, rules, settings }, previousPlan) {
+  const mine = S.changes.filter((c) => c.planId === id);
+  return { ...generateWeek({ profile: settings, weekIndex, previousPlan, sessions: S.sessions, adapt: applyAnswers(rules, mine), ...planOptions({ log: S.changes, mine, previousPlan, weekIndex }) }), rules, settings };
+}
+// After an answer: rebuild this week and keep the version it replaces. Workouts you already started keep their own copy.
+async function rebuildPlan(why) {
+  const plan = currentPlan();
+  if (!plan?.rules) return;
+  const previousPlan = S.plans.filter((x) => x.weekIndex < plan.weekIndex).sort((a, b) => b.weekIndex - a.weekIndex)[0] || null;
+  const { versions = [], ...before } = plan;
+  await db.put('plans', { ...buildPlan(plan, previousPlan), versions: [...versions, { at: Date.now(), why, mainSets: before.mainSets, walkMinutes: before.walkMinutes, focus: before.focus, days: before.days }] });
+  await load();
+}
 async function ensurePlan() {
   const p = profile();
   if (!p.startDate) return null;
@@ -59,7 +94,18 @@ async function ensurePlan() {
       profile: p, today: todayIso(), weekIndex: index, previousPlan, sessions: S.sessions, sets: S.sets, body: S.body,
       food: S.food, cardio: S.cardio, daily: S.daily, health: S.health, nutrition: kv('nutrition'), goals: kv('goals'),
     });
-    plan = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions, adapt });
+    const id = `week-${index}`;
+    const full = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions, adapt, ...planOptions({ log: S.changes, mine: [], previousPlan, weekIndex: index }) });
+    const wanted = proposeChanges({ profile: p, today: todayIso(), weekIndex: index, previousPlan, adapt, plan: full, data: S, log: S.changes });
+    // Answers already given for this week stay when the week is rebuilt after a settings change.
+    const old = S.changes.filter((c) => c.planId === id);
+    for (const c of old) if (!wanted.some((w) => w.key === c.key)) await db.del('changes', c.id);
+    for (const w of wanted) {
+      const kept = old.find((c) => c.key === w.key);
+      await db.put('changes', { ...w, id: `${id}|${w.key}`, planId: id, weekIndex: index, at: kept?.at ?? Date.now(), status: kept?.status ?? (w.auto ? 'accepted' : 'proposed'), decidedAt: kept?.decidedAt ?? null });
+    }
+    await load();
+    plan = buildPlan({ id, weekIndex: index, rules: adapt, settings: p }, previousPlan);
     await db.put('plans', plan);
     await load();
   }
@@ -85,6 +131,8 @@ export const ctx = {
   profile,
   active,
   currentPlan: () => currentPlan(),
+  exercise: (id) => byId[id]?.name || id,
+  rebuildPlan: (why) => rebuildPlan(why),
   prettyDate: (iso) => prettyDate(iso),
   load,
   render: (top) => render(top),
@@ -117,9 +165,10 @@ export const ctx = {
     keepAwake();
   },
   stopRest: () => stopBeep(),
-  endWorkout() { stopBeep(); release(); },
+  endWorkout() { stopBeep(); release(); setTimeout(autosave, 500); },
 };
 const ticks = [];
+let armedCopy = '';
 
 // ---------- pieces ----------
 const prettyDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -159,7 +208,7 @@ const views = {
     const a = active();
     return `${appHeader()}<div class="in"><div class="titlerow"><h1>Train</h1><button data-do="go:library">${icon('book-open', 20)} Exercises</button></div>
       ${a ? `<div class="c"><h3>${esc(a.title)} is in progress</h3><button class="go split" data-do="go:workout"><span>Resume workout</span>${icon('arrow-right', 24)}</button></div>` : ''}
-      <h2>Week ${plan.weekIndex + 1}</h2><p class="s" style="margin-top:-8px">${esc(prettyDate(plan.startDate))} to ${esc(prettyDate(addDays(plan.startDate, 6)))}</p>${plan.days.map((d, i) => dayCard(plan, i)).join('')}${slot('week')}</div>`;
+      <h2>Week ${plan.weekIndex + 1}</h2><p class="s" style="margin-top:-8px">${esc(prettyDate(plan.startDate))} to ${esc(prettyDate(addDays(plan.startDate, 6)))}</p>${slot('week', 0, 5)}${plan.days.map((d, i) => dayCard(plan, i)).join('')}${slot('week', 6)}</div>`;
   },
   settings() {
     return `${backHeader('Settings')}<div class="in" style="padding-top:8px">${updateCard()}
@@ -169,10 +218,11 @@ const views = {
       ${slot('settings')}
       <h2>Backup</h2><div class="c"><p class="s">Your data lives only on this phone. Export a copy now and then.${kv('lastBackup') ? ` Last saved ${esc(prettyDate(kv('lastBackup')))}.` : ''}</p>
       <button data-do="export">Export backup file</button><button data-do="exportCsv">Export spreadsheet (CSV)</button>
-      <label class="btn">Import backup file<input type="file" accept="application/json,.json" data-change="import" hidden></label></div>
+      <label class="btn">Import backup file<input type="file" accept="application/json,.json" data-change="import" hidden></label>
+      ${copies.length ? `<details data-key="copies"><summary>Automatic copies (${copies.length})</summary><p class="s">Made once a day and after each workout, kept on this phone only. Deleting the app removes them, so keep an exported file too.</p>${copies.map((c) => `<div class="r"><span>${c.name.startsWith('before') ? 'Before the last import' : esc(prettyDate(c.name.slice(4, 14)))}<br><span class="s">${new Date(c.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}, ${Math.max(1, Math.round(c.size / 1000))} KB</span></span><button data-do="copy.restore:${c.name}">${armedCopy === c.name ? 'Tap again to restore' : 'Restore'}</button></div>`).join('')}</details>` : ''}</div>
       <h2>About</h2><div class="c"><p>Version ${APP_VERSION}</p>
       <p class="s">Storage: ${persisted ? 'protected from automatic clearing' : 'not yet protected. Installing the app to your home screen helps.'}</p>
-      <p class="s">Exercise drawings: <a href="https://github.com/everkinetic/data">Everkinetic</a> by Greg Priday, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, shown with inverted colours. Stick drawings made for this app. Font: Figtree, SIL Open Font License. Icons: <a href="https://lucide.dev">Lucide</a>, ISC.</p></div></div>`;
+      <p class="s">Exercise drawings: <a href="https://github.com/everkinetic/data">Everkinetic</a> by Greg Priday, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, shown with inverted colours. Stick drawings made for this app. Exercise videos: played from their makers' YouTube channels. Photos: <a href="https://unsplash.com/license">Unsplash</a>, recoloured. Font: Figtree, SIL Open Font License. Icons: <a href="https://lucide.dev">Lucide</a>, ISC.</p></div></div>`;
   },
 };
 
@@ -187,6 +237,7 @@ function profileForm() {
   const check = (name, value, label, on) => `<label class="f"><span>${label}</span><input type="checkbox" name="${name}" value="${value}" ${on ? 'checked' : ''}></label>`;
   return `<form id="profile" class="c" onsubmit="return false">
     ${p.startDate ? '' : '<label class="f"><span>Your name (optional)</span><input type="text" name="name" maxlength="30" autocomplete="off" style="width:160px"></label>'}
+    ${p.startDate ? '' : `<label class="f"><span>Main goal</span><select name="objective" style="max-width:190px"><option value="">Choose later</option>${Object.entries(OBJECTIVES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>`}
     <label class="f"><span>Workouts per week</span><select name="daysPerWeek">${opts([2, 3, 4, 5], p.daysPerWeek)}</select></label>
     <label class="f"><span>Minutes per workout</span><select name="minutes">${opts([30, 40, 50, 60], p.minutes)}</select></label>
     <label class="f"><span>First workout date</span><input type="date" name="startDate" value="${esc(start)}" ${p.startDate ? 'disabled' : ''}></label>
@@ -307,6 +358,7 @@ const actions = {
     const next = {
       ...old,
       name: f.has('name') ? f.get('name').trim() : old.name,
+      objective: f.has('objective') ? f.get('objective') || null : old.objective,
       daysPerWeek: Number(f.get('daysPerWeek')),
       minutes: Number(f.get('minutes')),
       startDate: old.startDate || f.get('startDate') || todayIso(),
@@ -366,15 +418,23 @@ const actions = {
     notice = 'Backup saved to your Downloads folder.';
     render(true);
   },
+  async 'copy.restore'(name) {
+    if (active()) { notice = 'Finish or cancel your workout before restoring.'; render(true); return; }
+    if (armedCopy !== name) { armedCopy = name; render(); return; }
+    armedCopy = '';
+    const data = await readCopy(name);
+    await restore(data);
+    render(true);
+  },
   // Spreadsheets of the logs most worth reading outside the app.
   exportCsv() {
     const cell = (v) => { const x = String(v ?? ''); return `"${(/^[=+@\-]/.test(x) && Number.isNaN(Number(x)) ? `'${x}` : x).replaceAll('"', '""')}"`; };
     const session = Object.fromEntries(S.sessions.map((s) => [s.id, s]));
-    const rows = [['type', 'date', 'item', 'set', 'weight_lb', 'reps', 'reps_left', 'minutes', 'kcal', 'protein_g', 'note'],
+    const rows = [['type', 'date', 'item', 'set', 'weight_lb', 'reps', 'reps_left', 'minutes', 'kcal', 'protein_g', 'note', 'meal', 'carbs_g', 'fat_g', 'fibre_g', 'distance_mi', 'speed_mph', 'incline', 'rpe', 'avg_hr', 'max_hr'],
       ...S.sets.map((s) => ['set', session[s.sessionId]?.date, byId[s.exId]?.name || s.exId, s.n, s.weight, s.reps, s.rir, '', '', '', session[s.sessionId]?.notes?.[s.exId]]),
       ...S.weighins.map((w) => ['weight', w.date, w.at ? new Date(w.at).toTimeString().slice(0, 5) : '', '', w.lb, '', '', '', '', '', w.note]),
-      ...S.food.map((f) => ['food', f.date, f.name, '', '', '', '', '', f.kcal, f.protein, '']),
-      ...S.cardio.map((c) => ['cardio', c.date, c.kind, '', '', '', '', c.minutes, '', '', c.effort])];
+      ...S.food.map((f) => ['food', f.date, f.name, '', '', '', '', '', f.kcal, f.protein, '', f.meal, f.carbs, f.fat, f.fibre]),
+      ...S.cardio.map((c) => ['cardio', c.date, c.kind, '', '', '', '', c.minutes, '', '', c.effort, '', '', '', '', c.distance, c.speed, c.incline, c.rpe, c.avgHr, c.maxHr])];
     const url = URL.createObjectURL(new Blob([`\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv' }));
     Object.assign(document.createElement('a'), { href: url, download: `fitapp-${todayIso()}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -397,11 +457,7 @@ const changes = {
     if (!file) return;
     if (active()) { notice = 'Finish or cancel your workout before importing.'; render(true); return; }
     try {
-      await importData(db, JSON.parse(await file.text()));
-      await load();
-      await ensurePlan();
-      show('today');
-      notice = 'Backup restored.';
+      await restore(JSON.parse(await file.text()));
     } catch (err) {
       notice = err instanceof SyntaxError ? 'That file is not a backup. Nothing was changed.' : err.message;
     }
@@ -457,7 +513,7 @@ async function registerWorker() {
 }
 
 async function main() {
-  for (const setup of [workout, demo, today, weight, progress, training, meals, goals, recovery, music]) setup(ctx);
+  for (const setup of [workout, demo, today, weight, progress, training, meals, goals, recovery, coach, music]) setup(ctx);
   watchSheet();
   watchCharts();
   db = await openDb();
@@ -470,6 +526,7 @@ async function main() {
   render(true);
   keepAwake();
   registerWorker().catch(console.error);
+  listCopies().then(async (list) => { copies = list; if (!list.some((c) => c.name === `day-${todayIso()}.json`)) await autosave(); }).catch(() => {});
   const spotify = await finishSignIn();
   if (spotify) { notice = spotify; render(true); }
 }

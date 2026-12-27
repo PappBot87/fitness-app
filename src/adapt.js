@@ -52,7 +52,7 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
     reasons.push(weekIndex === 0 ? 'Week 1 is a gentle start. Learn the moves and stop well short of your limit.' : 'Week 2 stays gentle so your body can get used to training.');
     let walkDelta = weekIndex === 1 && done >= 0.75 ? 1 : 0;
     if (walkDelta && (sore || badSleep || lowFeel)) walkDelta = 0;
-    if (walkDelta) reasons.push('You did your workouts, so the walk is 1 minute longer.');
+    if (walkDelta) reasons.push('You did your workouts, so the walk can be a minute longer.');
     const rough = sore || badSleep || lowFeel || watch.level === 'strained';
     if (weekIndex === 1 && rough) reasons.push('No rest-day walks this week, so you can recover.');
     return out({ walkDelta, restWalks: weekIndex === 0 || rough ? 0 : 2 });
@@ -99,7 +99,7 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
 
   if (flat && losing && done >= 0.75) {
     walkDelta = 2;
-    reasons.push('Your weight has been flat for 2 weeks or more. A few more easy walk minutes are added. No food cut.');
+    reasons.push('Your weight has been flat for 2 weeks or more. A few more easy walk minutes would help. No food cut.');
   }
   if (cardioMinutes(cardio, today) >= 150 || recent(cardio, today, 7).filter((c) => c.effort === 'hard').length >= 3) {
     walkDelta = 0;
@@ -156,12 +156,12 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
     reasons.push('Your heart rate ran high on easy walks. Slow down a little; the time stays the same.');
   } else if (pace === 'steady') {
     walkDelta = 0;
-    reasons.push('Your watch numbers look good, so the workout walk is a little brisker this week, not longer.');
+    reasons.push('Your watch numbers look good, so the workout walk can be a little brisker, not longer.');
   }
 
   // Said last, once every warning has had its turn, so it never contradicts them.
   if (done >= 0.75) reasons.unshift(!deload && (setsDelta > 0 || walkDelta > 0) ? 'You did most of last week\'s workouts, so you can build a little.' : 'You did most of last week\'s workouts. Well done.');
-  if (enoughFood && proteinGoal && eaten.protein < proteinGoal) reasons.push('Tip: more protein would help you recover.');
+  if (enoughFood && proteinGoal && eaten.protein !== null && eaten.protein < proteinGoal) reasons.push('Tip: more protein would help you recover.');
   const missing = [
     rate === null && 'weigh-ins (4 over 10 days)',
     lifting === null && 'lifts (the same moves done twice)',

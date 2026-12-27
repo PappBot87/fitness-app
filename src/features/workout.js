@@ -105,7 +105,7 @@ export default function setup(ctx) {
       ${problem ? `<p class="why" role="alert">${esc(problem)}</p>` : ''}
       ${restBlock(s, ex)}
       ${pain >= 2 ? `<p class="health"><b>You reported ${pain === 3 ? 'bad' : 'moderate'} discomfort.</b> Stop this move, or swap it from the menu. Do not push through pain.</p>` : ''}
-      <div class="s" style="display:grid;gap:3px">${last ? `<p>Last time, ${esc(ctx.prettyDate(last.session.date))}: ${last.sets.map(text).join(', ')}</p>` : ''}${hint ? `<p>${esc(hint)}</p>` : ''}<p>Aim for ${ex.repMin} to ${ex.repMax} ${unitLabel(e)}, ${esc(ex.rir)} left in the tank.</p>${s.notes?.[ex.exId] ? `<p>Note: ${esc(s.notes[ex.exId])}</p>` : ''}</div>
+      <div class="s" style="display:grid;gap:3px">${last ? `<p>Last time, ${esc(ctx.prettyDate(last.session.date))}: ${last.sets.map(text).join(', ')}</p>` : ''}${hint ? `<p>${esc(hint)}</p>` : ''}<p>Aim for ${ex.repMin} to ${ex.repMax} ${unitLabel(e)}, ${esc(ex.rir)} left in the tank.${ex.slow ? ' Take 3 seconds to lower.' : ''}</p>${s.notes?.[ex.exId] ? `<p>Note: ${esc(s.notes[ex.exId])}</p>` : ''}</div>
       ${warm.length ? `<details data-key="warm-${ex.exId}"><summary>Warm-up sets</summary>${warm.map((x, n) => `<label class="tick"><span>${x.weight} lb × ${x.reps}</span><input type="checkbox" data-change="set.warm:${ex.exId}|${n}" ${ticks[n] ? 'checked' : ''}></label>`).join('')}<p class="s">These do not count as working sets.</p></details>` : ''}`;
   }
 

@@ -27,13 +27,14 @@ export function weightTrend(body, today, days = 28) {
 export function intakeAverage(food, today, days = 14) {
   const totals = {};
   for (const f of within(food, addDays(today, -1), days)) {
-    totals[f.date] ||= { kcal: 0, protein: 0 };
+    totals[f.date] ||= { kcal: 0, protein: 0, unknown: false };
     totals[f.date].kcal += f.kcal;
-    totals[f.date].protein += f.protein;
+    if (f.protein == null) totals[f.date].unknown = true; else totals[f.date].protein += f.protein;
   }
   const list = Object.values(totals);
   if (!list.length) return { days: 0, kcal: null, protein: null };
-  return { days: list.length, kcal: mean(list.map((t) => t.kcal)), protein: mean(list.map((t) => t.protein)) };
+  const known = list.filter((t) => !t.unknown); // a day with an unknown protein amount says nothing about protein
+  return { days: list.length, kcal: mean(list.map((t) => t.kcal)), protein: known.length ? mean(known.map((t) => t.protein)) : null };
 }
 
 export const cardioMinutes = (cardio, today, days = 7) => within(cardio, today, days).reduce((sum, c) => sum + c.minutes, 0);

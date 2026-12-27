@@ -7,6 +7,7 @@ import { adaptPlan, liftingTrend, readiness, lightenDay } from '../src/adapt.js'
 import { generateWeek, placeDay, swapOptions, swapExercise, slotOf, allowed, addDays, DEFAULT_PROFILE } from '../src/generator.js';
 import { currentWeight, lighterWeight } from '../src/progression.js';
 import { EXERCISES, byId } from '../src/exercises.js';
+import { toShown, toStored, comparable, earlierLike, improvements } from '../src/features/training.js';
 
 const start = '2030-01-06';
 const profile = { ...DEFAULT_PROFILE, startDate: start };
@@ -173,4 +174,25 @@ test('readiness, lighter day and lighter weights', () => {
   const sessions = [{ id: 'a', startedAt: 1 }, { id: 'b', startedAt: 2, lighter: true }];
   const sets = [{ sessionId: 'a', exId: 'flat-press', n: 1, weight: 40, reps: 10, rir: 3 }, { sessionId: 'b', exId: 'flat-press', n: 1, weight: 35, reps: 10, rir: 4 }];
   assert.equal(currentWeight('flat-press', sessions, sets, null, { repMin: 8, repMax: 12 }).weight, 40);
+});
+
+test('distance is stored in miles and shown in km unless miles is chosen', () => {
+  assert.equal(toStored(5, 'kmh'), 3.1069);
+  assert.equal(toShown(3.1069, 'kmh'), 5);
+  assert.equal(toShown(toStored(1.2, 'mph'), 'mph'), 1.2);
+  assert.deepEqual([toShown(null, 'kmh'), toStored(null, 'mph')], [null, null]);
+});
+
+test('cardio is only compared with similar sessions, and only on numbers both have', () => {
+  const walk = (date, more) => ({ id: date, date, at: 0, kind: 'walk', effort: 'easy', minutes: 20, distance: null, avgHr: null, ...more });
+  const old = walk('2030-01-01', { avgHr: 120, speed: 3 });
+  const now = walk('2030-01-08', { minutes: 25, avgHr: 114, speed: 3.2 });
+  assert.deepEqual(improvements(now, old), ['5 min longer', 'faster', 'heart rate 6 lower']);
+  assert.deepEqual(improvements(walk('2030-01-08', { speed: 3.2 }), walk('2030-01-01', { avgHr: 120 })), []);
+  assert.deepEqual(improvements(walk('2030-01-08', { avgHr: 100, speed: 2 }), old), []);
+  assert.deepEqual(improvements(walk('2030-01-08', { distance: 1.2 }), walk('2030-01-01', { distance: 1 })), ['faster']);
+  assert.ok(!comparable(old, walk('2030-01-02', { kind: 'run' })));
+  assert.ok(!comparable(old, walk('2030-01-02', { effort: 'hard' })));
+  assert.ok(!comparable(walk('a', { rpe: 3 }), walk('b', { rpe: 6 })));
+  assert.deepEqual(earlierLike([now, old, walk('2030-01-09')], now), [old]);
 });

@@ -1,7 +1,7 @@
 // Pure maths for the progress screens. No DOM, so node --test can check it.
 import { addDays } from './generator.js';
 
-export const LIMITS = { weight: [50, 700], waist: [20, 80] };
+export const LIMITS = { weight: [50, 700], waist: [20, 80], chest: [20, 80], arm: [6, 30], thigh: [10, 45], bodyFat: [3, 70] };
 export const round1 = (n) => Math.round(n * 10) / 10;
 
 // '' means "leave it alone" (null). Anything else must be a number inside the limits, else undefined.

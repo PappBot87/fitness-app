@@ -1,4 +1,4 @@
-// Body weight and progress photos in a phone-sized browser, with made-up values.
+// The Progress screen and progress photos in a phone-sized browser, with made-up values.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { start, seed } from './harness.js';
@@ -25,74 +25,81 @@ try {
   await page.goto(url);
   await button('Create my plan').click();
 
-  // Today card: validate, save, edit.
-  const today = page.locator('#progress-today');
-  await shot('today-empty', today);
-  await button('Save weight', today).click();
-  await today.getByText('Enter your weight first.').waitFor();
-  await today.locator('input').fill('10');
-  await button('Save weight', today).click();
-  await today.getByText('Enter a weight from 50 to 700 lb.').waitFor();
-  await today.locator('input').fill('151');
-  await button('Save weight', today).click();
-  await today.getByText('151 lb').waitFor();
-  await button('Edit', today).click();
-  await today.locator('input').fill('150.5');
-  await button('Save weight', today).click();
-  await today.getByText('150.5 lb').waitFor();
-  await shot('today-saved', today);
-  await page.reload();
-  await today.getByText('150.5 lb').waitFor();
-
+  // Empty states first: no invented numbers.
   await tab('Progress');
   await page.getByText('Not enough data yet. Finish a workout first.').waitFor();
+  const summary = page.locator('#progress-summary');
+  assert.equal(await summary.getByText('–', { exact: true }).count(), 1);
+  await page.locator('#progress-bests').getByText('Not enough data yet.').waitFor();
   await shot('progress-empty');
 
-  // Waist on the same day keeps the weight.
-  const form = page.locator('#progress-form');
-  await form.getByLabel('Weight (lb)').fill('');
-  await form.getByLabel('Waist (inches)').fill('99');
-  await button('Save entry').click();
-  await form.getByText('Enter a waist from 20 to 80 inches.').waitFor();
-  await form.getByLabel('Waist (inches)').fill('32');
-  await button('Save entry').click();
-  await form.getByText('Saved for').waitFor();
-  let body = await rows('body');
-  assert.deepEqual([body.length, body[0].weight, body[0].waist], [1, 150.5, 32]);
-
-  // A past day, then edit and two-tap delete it.
-  const past = await day(3);
-  await form.getByLabel('Date').fill(past);
-  assert.equal(await form.getByLabel('Waist (inches)').inputValue(), '');
-  await form.getByLabel('Weight (lb)').fill('153');
-  await button('Save entry').click();
-  await page.locator('.progress-entry').nth(1).waitFor();
-  await button('Edit', page.locator('.progress-entry').nth(1)).click();
-  assert.equal(await form.getByLabel('Weight (lb)').inputValue(), '153');
-  await button('Delete', page.locator('.progress-entry').nth(1)).click();
-  await button('Tap again to delete').waitFor();
-  assert.equal((await rows('body')).length, 2);
-  await button('Tap again to delete').click();
-  await page.waitForFunction(() => document.querySelectorAll('.progress-entry').length === 1);
-  assert.equal((await rows('body')).length, 1);
-
-  // History for the chart and strength cards.
-  const history = [];
-  for (let i = 1; i <= 8; i++) history.push({ id: await day(i * 3), date: await day(i * 3), weight: 150 + i * 0.6 + (i % 2), waist: null });
+  // Made-up history: a press that goes up, a side plank and one curl session.
   const sessions = [];
   const sets = [];
-  for (const [i, back] of [[0, 9], [1, 6], [2, 2]]) {
-    sessions.push({ id: `p${i}`, planId: 'old', dayIndex: i, date: await day(back), title: 'Full body A', day: { exercises: [] }, status: 'done', startedAt: i + 1, finishedAt: i + 2, checks: {} });
-    for (const [exId, weight, reps] of [['flat-press', 30 + i * 5, 10], ['side-plank', 0, 20 + i * 5]]) sets.push({ id: `p${i}|${exId}|1`, sessionId: `p${i}`, exId, n: 1, weight, reps, rir: 2, at: 1 });
+  const plan = { exercises: ['flat-press', 'side-plank', 'hammer-curl'].map((exId) => ({ exId, sets: 1, repMin: 8, repMax: 12, rest: 60, rir: 2 })), warmup: [], finisher: [], cooldown: [] };
+  for (const [i, back] of [[0, 45], [1, 9], [2, 6], [3, 2]]) {
+    const startedAt = Date.now() - back * 864e5;
+    sessions.push({ id: `p${i}`, planId: 'old', dayIndex: i, date: await day(back), title: 'Full body A', day: plan, status: 'done', startedAt, finishedAt: startedAt + 45 * 60000, checks: {} });
+    for (const [exId, weight, reps] of [['flat-press', 25 + i * 5, 10], ['side-plank', 0, 20 + i * 5]]) sets.push({ id: `p${i}|${exId}|1`, sessionId: `p${i}`, exId, n: 1, weight, reps, rir: 2, at: startedAt });
   }
   sets.push({ id: 'p0|hammer-curl|1', sessionId: 'p0', exId: 'hammer-curl', n: 1, weight: 10, reps: 10, rir: 2, at: 1 });
-  await seed(page, { body: history, sessions, sets });
+  await seed(page, { sessions, sets });
   await page.reload();
   await tab('Progress');
-  await page.locator('#progress-chart').waitFor();
-  assert.equal(await page.locator('#progress-chart circle').count(), 9);
-  await page.getByText('Do this one in 2 workouts.').waitFor();
-  assert.equal(await page.locator('.progress-lift').count(), 3);
+
+  // The most recent lift, its real top set and the change inside the range.
+  const now = page.locator('#progress-now');
+  const chart = page.locator('#progress-chart');
+  assert.equal(await page.getByLabel('Exercise').inputValue(), 'flat-press');
+  await now.getByText('40 lb').waitFor();
+  await now.getByText('+10 lb').waitFor();
+  assert.equal(await chart.locator('circle:not(.pin)').count(), 3);
+  await summary.getByText('3', { exact: true }).waitFor();
+  await summary.getByText('2h 15m').waitFor();
+  await shot('progress-month');
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await now.getByText('+5 lb').waitFor();
+  await page.getByRole('button', { name: '3M', exact: true }).click();
+  await now.getByText('+15 lb').waitFor();
+  await button('More ranges').click();
+  await button('All time', page.locator('#sheet')).click();
+  await page.locator('#progress-range').getByText('All time').waitFor();
+  await button('More ranges').click();
+  await button('Show these dates').click();
+  await page.getByText('Pick a start date and a later end date.').waitFor();
+  await page.getByLabel('From').fill(await day(3));
+  await page.getByLabel('To', { exact: true }).fill(await day(0));
+  await button('Show these dates').click();
+  await chart.getByText('The chart needs 2 workouts').waitFor();
+  assert.equal(await page.locator('#progress-change').count(), 0);
+  await button('Month').click();
+  await page.getByLabel('Exercise').selectOption('side-plank');
+  await now.getByText('35 s').waitFor();
+  await page.getByLabel('Exercise').selectOption('flat-press');
+
+  // Estimate is labelled; a personal best opens its history.
+  await page.getByText('Estimated one-rep max').click();
+  await page.getByText('It is not a tested number').waitFor();
+  await page.locator('#progress-bests').getByRole('button', { name: /bench press/ }).click();
+  await page.locator('#sheet').getByRole('heading', { name: /bench press/ }).waitFor();
+  await button('Close', page.locator('#sheet')).click();
+
+  // Next working weights can be changed, and a past set can be corrected.
+  await page.getByText('Next working weights').click();
+  await page.locator('[data-change="weight:flat-press"]').fill('45');
+  await page.locator('[data-change="weight:flat-press"]').blur();
+  await page.waitForTimeout(300);
+  assert.equal((await rows('kv')).find((r) => r.key === 'weight:flat-press').value.weight, 45);
+  await page.getByText('Past workouts').click();
+  assert.equal(await page.locator('.progress-workout').count(), 4);
+  await page.locator('.progress-workout summary').first().click();
+  await page.locator('[data-do="set.open:p3|flat-press|1"]').click();
+  await page.locator('#sheet [data-sheet="weight"]').fill('42.5');
+  await page.locator('#sheet [data-do="set.save"]').click();
+  await now.getByText('42.5 lb').waitFor();
+  assert.equal((await rows('sets')).find((r) => r.id === 'p3|flat-press|1').weight, 42.5);
+
+  await page.getByText('Progress photos').click();
 
   // Photos: add two (one large), enlarge, compare, delete.
   const png = async (w, h, colour) => Buffer.from((await page.evaluate(([a, b, c]) => {

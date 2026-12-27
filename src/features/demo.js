@@ -25,6 +25,36 @@ export default function setup(ctx) {
   let before = 0;
 
   const $ = (x) => document.getElementById(x);
+  // The embedded player takes commands and reports its time by message, so our own controls below it work.
+  const HOST = 'https://www.youtube-nocookie.com';
+  let yt = null; // { m, len, time, ready }
+  const frameOf = () => document.querySelector('#stage iframe');
+  const say = (func, ...args) => frameOf()?.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' }), HOST);
+  const seek = (s) => { yt.time = s; say('seekTo', yt.m.start + s, true); };
+  function hello() {
+    if (!yt || yt.ready || !frameOf()) return;
+    frameOf().contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), HOST);
+    setTimeout(hello, 400);
+  }
+  addEventListener('message', (ev) => {
+    if (ev.origin !== HOST || !yt || ev.source !== frameOf()?.contentWindow) return;
+    let info; let event;
+    try { ({ event, info } = JSON.parse(ev.data)); } catch { return; }
+    if (event === 'onError') { video = false; yt = null; play(false); ctx.notify('The video could not play. Here is the drawing.'); ctx.render(); return; }
+    if (!yt.ready) { yt.ready = true; if (speed !== 1) say('setPlaybackRate', speed); }
+    if (typeof info?.playerState === 'number' && info.playerState !== 3) { playing = info.playerState === 1; showPlaying(); if (info.playerState === 0) { seek(0); say('playVideo'); } }
+    if (typeof info?.currentTime === 'number') {
+      yt.time = Math.max(0, info.currentTime - yt.m.start);
+      if (yt.time >= yt.len) seek(0); // loop the repetitions, without the title card
+      if ($('scrub') && document.activeElement !== $('scrub')) $('scrub').value = yt.time;
+      if ($('stamp')) $('stamp').textContent = `${stamp(yt.time)} / ${stamp(yt.len)}`;
+    }
+  });
+  function showPlaying() {
+    const button = $('playpause');
+    if (button) { button.innerHTML = icon(playing ? 'pause' : 'play', 24); button.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
+  }
+
   const stamp = (s) => `0:${String(Math.floor(s)).padStart(2, '0')}`;
   function draw() {
     const [a, b] = document.querySelectorAll('#stage .pose');
@@ -45,14 +75,13 @@ export default function setup(ctx) {
     playing = on;
     cancelAnimationFrame(frame);
     if (on) { before = performance.now(); frame = requestAnimationFrame(loop); }
-    const button = $('playpause');
-    if (button) { button.innerHTML = icon(on ? 'pause' : 'play', 24); button.setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+    showPlaying();
   }
 
   function stage(e, m) {
     if (m.kind === 'youtube' && video) {
-      const p = new URLSearchParams({ playsinline: 1, rel: 0, autoplay: 1, mute: 1, loop: 1, playlist: m.videoId, ...(m.start && { start: m.start }), ...(m.end && { end: m.end }) });
-      return `<iframe title="${esc(e.name)} video" src="https://www.youtube-nocookie.com/embed/${esc(m.videoId)}?${p}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+      const p = new URLSearchParams({ enablejsapi: 1, controls: 0, playsinline: 1, rel: 0, autoplay: 1, mute: 1, start: Math.floor(m.start), origin: location.origin });
+      return `<iframe title="${esc(e.name)} video" src="${HOST}/embed/${esc(m.videoId)}?${p}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     }
     if (m.kind === 'file') return `<video src="${esc(m.src)}" data-clip="${e.id}" autoplay loop muted playsinline controls aria-label="${esc(e.name)} video"></video>`;
     return poses(e, true);
@@ -63,29 +92,36 @@ export default function setup(ctx) {
     if (!e) return null;
     const m = mediaFor(e);
     const g = GUIDES[id] || {};
-    const drawn = m.kind === 'drawing' || (m.kind === 'youtube' && !video);
+    const live = m.kind === 'youtube' && video;
+    const len = live ? m.end - m.start : LOOP;
+    if (live) setTimeout(hello, 300);
     const block = (title, text) => (text?.length ? `<div><h3>${title}</h3>${Array.isArray(text) ? `<ul class="s">${text.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="s">${esc(text)}</p>`}</div>` : '');
-    return `${backHeader(e.name)}<div class="in" style="padding-top:8px"><div class="player" id="player"><div class="stage" id="stage">${stage(e, m)}</div>
-      ${drawn ? `<div class="ctrl"><button class="icon" id="playpause" data-do="demo.toggle" aria-label="Play">${icon('play', 24)}</button><span id="stamp">${stamp(t)} / ${stamp(LOOP)}</span><input id="scrub" type="range" min="0" max="${LOOP - 0.01}" step="0.01" value="${t}" aria-label="Position in the movement"><button class="pill" data-do="demo.speed" aria-label="Playback speed">${speed}x</button><button class="icon" data-do="demo.full" aria-label="Full screen">${icon('maximize', 22)}</button></div>` : ''}</div>
-      ${m.kind === 'youtube' && !video ? (navigator.onLine ? `<button data-do="demo.video">${icon('play', 20)} Watch the video</button><p class="s">Plays here from YouTube. YouTube may show ads or collect data.</p>` : '<p class="s">The video needs internet. The drawing works offline.</p>') : ''}
+    return `${backHeader(e.name)}<div class="in" style="padding-top:8px"><div class="player" id="player"><div class="stage${live ? ' wide-video' : ''}" id="stage">${stage(e, m)}</div>
+      ${m.kind !== 'file' ? `<div class="ctrl"><button class="icon" id="playpause" data-do="demo.toggle" aria-label="Play">${icon('play', 24)}</button><span id="stamp">${stamp(live ? 0 : t)} / ${stamp(len)}</span><input id="scrub" type="range" min="0" max="${len - 0.01}" step="0.01" value="${live ? 0 : t}" aria-label="Position in the movement"><button class="pill" data-do="demo.speed" aria-label="Playback speed">${speed}x</button><button class="icon" data-do="demo.full" aria-label="Full screen">${icon('maximize', 22)}</button></div>` : ''}</div>
+      ${m.kind === 'youtube' && !video ? (navigator.onLine ? `<button data-do="demo.video">${icon('play', 20)} Watch the video</button><p class="s">Plays here from YouTube, which may show ads or collect data. After this, videos open by themselves.</p>` : '<p class="s">The video needs internet. The drawing works offline.</p>') : ''}
+      ${live ? '<button class="link" data-do="demo.drawing">Show the drawing instead</button>' : ''}
       <h2>Form cues</h2><div>${e.cues.map((c) => `<p class="cue">${icon('check', 24)}<span>${esc(c)}</span></p>`).join('')}</div>
       <button class="ghost" data-do="back">${ctx.active() ? 'Back to workout' : 'Back'}</button>
       ${GUIDES[id] ? `<details data-key="guide-${id}"><summary>More about this move</summary><div class="in" style="padding:0 0 8px">${block('Setup', g.setup)}${block('Movement', g.move)}${block('Breathing', g.breathing)}${block('Common mistakes', g.mistakes)}${block('Main muscles', g.primary)}${block('Helping muscles', g.secondary)}${block('Make it easier or harder', g.options)}${block('If your shoulder is sensitive', g.shoulder)}</div></details>` : ''}
       <p class="s">Demo: ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.provider)}</a>` : esc(m.provider)}, ${esc(m.licence)}. General guidance, not medical advice.</p></div>`;
   });
 
+  function openVideo() { const m = mediaFor(byId[id]); video = true; playing = false; speed = 1; yt = { m, len: m.end - m.start, time: 0, ready: false }; }
   ctx.addActions({
     demo(exId) {
-      id = exId; t = 0; video = false; speed = 1;
+      id = exId; t = 0; speed = 1;
+      video = false; yt = null;
+      if (mediaFor(byId[id]).kind === 'youtube' && navigator.onLine && localStorage.getItem('videos') === 'on') openVideo();
       ctx.go('demo');
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) play(true);
+      if (!video && !matchMedia('(prefers-reduced-motion: reduce)').matches) play(true);
     },
-    'demo.toggle': () => play(!playing),
-    'demo.speed'() { speed = speed === 1 ? 0.5 : 1; document.querySelector('[data-do="demo.speed"]').textContent = `${speed}x`; },
+    'demo.toggle': () => (yt ? say(playing ? 'pauseVideo' : 'playVideo') : play(!playing)),
+    'demo.speed'() { speed = speed === 1 ? 0.5 : 1; if (yt) say('setPlaybackRate', speed); document.querySelector('[data-do="demo.speed"]').textContent = `${speed}x`; },
     'demo.full'() { if (document.fullscreenElement) document.exitFullscreen(); else $('player').requestFullscreen?.(); },
-    'demo.video'() { video = true; play(false); ctx.render(); },
+    'demo.video'() { localStorage.setItem('videos', 'on'); play(false); openVideo(); ctx.render(); },
+    'demo.drawing'() { localStorage.removeItem('videos'); video = false; yt = null; playing = false; ctx.render(); play(true); },
   });
-  document.addEventListener('input', (ev) => { if (ev.target.id === 'scrub') { play(false); t = Number(ev.target.value); draw(); } });
+  document.addEventListener('input', (ev) => { if (ev.target.id === 'scrub') { if (yt) { seek(Number(ev.target.value)); return; } play(false); t = Number(ev.target.value); draw(); } });
   // A clip that cannot play goes back to the drawing.
   document.addEventListener('error', (ev) => { const x = ev.target.dataset?.clip; if (x) ev.target.parentElement.innerHTML = poses(byId[x], true); }, true);
 

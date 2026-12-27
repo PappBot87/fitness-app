@@ -16,8 +16,9 @@ export function dailyInsight({ S, today, target, exercises }) {
   const weigh = weightTrend(S.body, today);
   const yesterday = addDays(today, -1);
   const food = S.food.filter((f) => f.date === yesterday);
-  const protein = food.reduce((n, f) => n + f.protein, 0);
-  if (food.length >= 2 && target?.protein && protein < target.protein * 0.8) return { title: 'More protein today', text: `Aim for ${target.protein} g. Spreading it over 3 or 4 meals makes it easier.`, why: `You logged ${Math.round(protein)} g yesterday, ${Math.round(target.protein - protein)} g under your target.`, action: 'go:food' };
+  const known = food.every((f) => f.protein != null); // unknown protein is never counted as none
+  const protein = food.reduce((n, f) => n + (f.protein ?? 0), 0);
+  if (food.length >= 2 && known && target?.protein && protein < target.protein * 0.8) return { title: 'More protein today', text: `Aim for ${target.protein} g. Spreading it over 3 or 4 meals makes it easier.`, why: `You logged ${Math.round(protein)} g yesterday, ${Math.round(target.protein - protein)} g under your target.`, action: 'go:food' };
   if (weigh.perWeek !== null && weigh.average && weigh.perWeek < -0.01 * weigh.average) return { title: 'Your weight is dropping fast', text: 'Eat a little more so you keep muscle.', why: `Your trend is ${Math.abs(weigh.perWeek).toFixed(1)} lb a week, more than 1% of your weight, over ${weigh.count} weigh-ins.`, action: 'go:progress' };
   const gain = bestGain(done, S.sets, exercises);
   if (gain && last && daysBetween(last.date, today) <= 3) return { title: `${gain.name} is moving up`, text: `Your top set went from ${gain.from} to ${gain.to} lb.`, why: `Best set per workout, over your last ${gain.sessions} workouts with this move.`, action: 'go:progress' };

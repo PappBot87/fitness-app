@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { goalProgress, weekSummary, monthRecap, monthsWithData, monthEnd } from '../src/reports.js';
+import { goalProgress, weekSummary, monthRecap, monthsWithData, monthEnd, periodOf, shiftPeriod, periodsWithData, buildReport, reportText, logSignature, plannedBetween } from '../src/reports.js';
+import { goalState, goalValue, estimateDate, GOAL_KINDS } from '../src/performance.js';
+import { byId } from '../src/exercises.js';
 import { addDays } from '../src/generator.js';
 
 const empty = () => ({ kv: [], plans: [], sessions: [], sets: [], body: [], food: [], cardio: [], daily: [], photos: [], reports: [] });
@@ -143,4 +145,114 @@ test('month recap on empty data and a leap February', () => {
   assert.equal(monthRecap(d, '2032-02', '2032-03-05').workouts, 1);
   assert.deepEqual(monthsWithData(d, '2032-03-05'), ['2032-03', '2032-02']);
   assert.deepEqual(monthsWithData(empty(), '2032-03-05'), []);
+});
+
+// ---------- goal list ----------
+const item = (kind, target, extra = {}) => ({ id: 'g', kind, target, start: null, setAt: '2031-01-01', ...extra });
+
+test('a goal without data shows nothing, never 0', () => {
+  for (const kind of Object.keys(GOAL_KINDS)) {
+    const s = goalState(item(kind, 10, { exId: 'flat-press' }), empty(), byId, '2031-03-01');
+    assert.deepEqual([s.now, s.percent, s.eta, s.change, s.history.length], [null, null, null, null, 0], kind);
+    assert.ok(s.milestones.every((m) => !m.done));
+  }
+});
+
+test('lift goal: start, progress, milestones and an estimate from real workouts', () => {
+  const d = empty();
+  [20, 25, 30, 35, 40].forEach((w, i) => workout(d, addDays('2031-01-01', i * 7), w));
+  const s = goalState(item('lift', 60, { exId: 'flat-press', start: 20 }), d, byId, '2031-01-29');
+  assert.deepEqual([s.start, s.now, s.percent, s.reached], [20, 40, 50, false]);
+  assert.deepEqual(s.milestones.map((m) => m.done), [true, true, false, false]);
+  assert.equal(s.eta, '2031-02-26'); // 5 lb a week, 20 lb to go
+  assert.equal(goalState(item('lift', 40, { exId: 'flat-press', start: 20 }), d, byId, '2031-01-29').percent, 100);
+});
+
+test('no date estimate from 3 points, a short stretch or the wrong direction', () => {
+  const pts = (values, gap) => values.map((value, i) => ({ date: addDays('2031-01-01', i * gap), value }));
+  assert.equal(estimateDate(pts([1, 2, 3], 14), 10, 3, '2031-02-01'), null);
+  assert.equal(estimateDate(pts([1, 2, 3, 4], 3), 10, 4, '2031-02-01'), null);
+  assert.equal(estimateDate(pts([4, 3, 2, 1], 7), 10, 1, '2031-02-01'), null);
+  assert.equal(estimateDate(pts([1, 2, 3, 4], 7), 6, 4, '2031-01-22'), '2031-02-05');
+});
+
+test('habit goals use the last 7 days of real rows', () => {
+  const d = empty();
+  d.health = [{ date: '2031-02-01', steps: 6000, sleepHours: 7 }, { date: '2031-02-02', steps: 8000, sleepHours: 8 }, { date: '2031-02-03', steps: 500, sleepHours: null }, { date: '2031-01-01', steps: 100, sleepHours: 3 }];
+  d.food = [{ date: '2031-02-02', protein: 60 }, { date: '2031-02-02', protein: 40 }, { date: '2031-02-03', protein: 5 }];
+  d.cardio = [{ date: '2031-02-01', minutes: 20 }, { date: '2031-02-03', minutes: 10 }];
+  workout(d, '2031-02-02');
+  const now = (kind) => goalValue(item(kind, 1), d, byId, '2031-02-03');
+  assert.deepEqual(['steps', 'sleep', 'protein', 'cardio', 'workouts'].map(now), [7000, 7.5, 100, 30, 1]);
+  assert.equal(goalState(item('steps', 10000), d, byId, '2031-02-03').percent, 70);
+});
+
+test('a weight goal can go down', () => {
+  const d = empty();
+  d.body = series('2031-01-01', [200, 198, 196, 194, 192], 7);
+  const s = goalState(item('weight', 180, { start: 200 }), d, byId, '2031-01-29');
+  assert.deepEqual([s.percent, s.reached, s.change], [40, false, -8]);
+  assert.ok(s.eta > '2031-02-20' && s.eta < '2031-05-01', s.eta);
+});
+
+// ---------- reports ----------
+test('report periods and their neighbours', () => {
+  const data = { kv: [profile('2031-01-08')], body: [weigh('2030-11-02', 200)] };
+  const p = (kind, date) => { const x = periodOf(kind, date, data, '2031-05-20'); return [x.start, x.end]; };
+  assert.deepEqual(p('week', '2031-01-16'), ['2031-01-15', '2031-01-21']);
+  assert.deepEqual(p('week', '2031-01-07'), ['2031-01-01', '2031-01-07']);
+  assert.deepEqual(p('month', '2032-02-10'), ['2032-02-01', '2032-02-29']);
+  assert.deepEqual(p('quarter', '2031-05-20'), ['2031-04-01', '2031-06-30']);
+  assert.deepEqual(p('half', '2031-08-01'), ['2031-07-01', '2031-12-31']);
+  assert.deepEqual(p('year', '2031-08-01'), ['2031-01-01', '2031-12-31']);
+  assert.deepEqual(p('all', '2031-05-20'), ['2030-11-02', '2031-05-20']);
+  assert.equal(shiftPeriod(periodOf('month', '2031-01-15'), -1).start, '2030-12-01');
+  assert.equal(shiftPeriod(periodOf('quarter', '2031-11-15'), 1).start, '2032-01-01');
+  assert.deepEqual(shiftPeriod({ kind: 'custom', start: '2031-01-11', end: '2031-01-20' }, -1), { kind: 'custom', start: '2031-01-01', end: '2031-01-10' });
+  assert.equal(shiftPeriod(periodOf('all', '2031-01-01', data), -1), null);
+  assert.deepEqual(periodsWithData(data, 'month', '2031-05-20').map((x) => x.start), ['2030-11-01']);
+  assert.deepEqual(periodsWithData(empty(), 'month', '2031-05-20'), []);
+});
+
+const rowsOf = (report) => Object.fromEntries(report.sections.flatMap((s) => s.rows.map(([label, value, delta]) => [`${s.title}/${label}`, [value, delta]])));
+
+test('an empty report says nothing instead of 0', () => {
+  const r = buildReport(empty(), periodOf('month', '2031-02-01'), '2031-03-05');
+  assert.equal(r.empty, true);
+  const rows = rowsOf(r);
+  for (const key of ['Training/Workouts done', 'Training/Total volume', 'Body/Average weight', 'Food/Average calories', 'Activity and recovery/Average daily steps', 'Cardio/Cardio minutes']) {
+    assert.deepEqual(rows[key], key === 'Training/Workouts done' ? ['0', null] : [null, null], key);
+  }
+  assert.match(reportText(r, 'Report'), /Average calories: Not enough data yet/);
+});
+
+test('a report compares with the period before', () => {
+  const d = empty();
+  d.kv = [profile('2031-01-06')];
+  workout(d, '2031-01-07', 20);
+  workout(d, '2031-01-14', 25);
+  workout(d, '2031-01-17', 25);
+  d.body = [weigh('2031-01-07', 200, 40), weigh('2031-01-14', 198, 39)];
+  d.health = [{ date: '2031-01-08', steps: 5000, sleepHours: 7 }, { date: '2031-01-15', steps: 6000, sleepHours: 6.5 }];
+  const rows = rowsOf(buildReport(d, periodOf('week', '2031-01-14', d), '2031-01-22'));
+  assert.deepEqual(rows['Training/Workouts done'], ['2', '+1']);
+  assert.deepEqual(rows['Training/Planned workouts'], ['2', null]);
+  assert.deepEqual(rows['Strength, top sets/Dumbbell bench press, palms in'], ['25 lb', '+5 lb']);
+  assert.deepEqual(rows['Personal bests/Dumbbell bench press, palms in'], ['25 lb × 10', null]);
+  assert.deepEqual(rows['Body/Average weight'], ['198 lb', '-2 lb']);
+  assert.deepEqual(rows['Body/Waist'], ['39 in', '-1 in']);
+  assert.deepEqual(rows['Activity and recovery/Average daily steps'], ['6,000', '+1000']);
+  assert.deepEqual(rows['Activity and recovery/Average sleep'], ['6.5 h', '-0.5 h']);
+  assert.equal(plannedBetween(d, '2031-01-13', '2031-01-19', '2031-01-22'), 2);
+});
+
+test('the log fingerprint changes only when logs in the period change', () => {
+  const d = empty();
+  workout(d, '2031-01-07', 20);
+  const mark = () => logSignature(d, '2031-01-06', '2031-01-12');
+  const first = mark();
+  d.body.push(weigh('2031-02-01', 190));
+  assert.equal(mark(), first);
+  d.sets[0].weight = 25;
+  assert.notEqual(mark(), first);
 });

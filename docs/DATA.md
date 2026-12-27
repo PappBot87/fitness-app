@@ -69,3 +69,13 @@ Classes: `.c` card, `.r` row, `.s` quiet text, `.why` warning text, `.go` main b
   activeKcal, restingKcal, intensityMinutes, vo2max, floors, respiration, spo2, syncedAt`.
 - `sessions` may also have `step, extra, notes, pain {exId: {level 0-3}}, warmups, pausedAt, pausedMs, restTotal`. `sets.rir` may be null.
 - `kv.profile` may also have `name, bodyUnit 'lb'|'kg', weighReminder 'HH:MM', sound, haptic`. Weights are always stored in lb (`src/units.js` converts).
+- `cardio` may also have `speed` (mph), `incline` (%), `rpe` (1-10), `maxHr`. `profile.speedUnit` is 'kmh' (default) or 'mph'. `daily.pain` is 0 to 3.
+- `kv.garmin` last import. Payload for `window.fitappGarminImport`: `{app:'fitapp-garmin', v:1, device, syncedAt, days:[health rows]}` (`src/garmin.js`).
+- `kv.barcodes` `{code: food per serving}`, `kv.portionMemory` `{name: {servings}}`. `food.uncertain` is text.
+- `profile.objective`, `objective2`: keys of OBJECTIVES in `src/coach.js`.
+
+## Plan changes
+`src/adapt.js` sets the weekly rules, `src/coach.js` turns them into `changes` rows. Steps up are `proposed` and do nothing until accepted; protective steps
+start as `accepted` with `auto: true`. `changes` rows also hold `key, planId, weekIndex, decidedAt` and for swaps and rep ranges `from, to, untilWeek`.
+`plans.rules` and `plans.settings` are what the week was built from, so an answer rebuilds the same week; `plans.versions` keeps each replaced version. `plans.focus` is the block.
+- `src/performance.js` holds ranges, bests, plateaus and goal progress. Views `goals`, `report`. Saved reports: `reports` rows `report-<kind>-<start>` `{kind, start, end, date, signature, report, seen}`.

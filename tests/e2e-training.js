@@ -37,26 +37,34 @@ await page.getByRole('button', { name: 'Start workout' }).waitFor();
 await seed(page, { daily: [{ id: '2030-01-07', date: '2030-01-07', creatine: true, shake: false, sleep: null, feel: null }] });
 await page.reload();
 const recovery = page.locator('#training-recovery');
-await page.locator('#training-recovery summary').click();
-await recovery.getByRole('group', { name: /sleep/ }).getByRole('button', { name: '2' }).click();
-await recovery.getByRole('group', { name: /feel/ }).getByRole('button', { name: '3' }).click();
-await recovery.getByRole('group', { name: 'Are you sore?' }).getByRole('button', { name: 'Yes' }).click();
-await recovery.getByText('Go lighter.').waitFor();
-await recovery.getByRole('button', { name: 'Go lighter' }).click();
-await recovery.getByText('1 set less per main lift').waitFor();
-await page.getByText('Lighter version, as you chose today.').waitFor();
+await recovery.getByRole('button', { name: /Recovery check/ }).click();
+const checkin = page.locator('#health-checkin');
+await checkin.getByRole('button', { name: 'Okay' }).click();
+await checkin.getByText('More about today').click();
+await checkin.getByRole('group', { name: 'Sleep quality' }).getByRole('button', { name: '2' }).click();
+await checkin.getByRole('group', { name: 'Muscle soreness' }).getByRole('button', { name: '4' }).click();
+const advice = page.locator('#health-advice');
+await advice.getByRole('heading', { name: 'Recover today' }).waitFor();
+await advice.getByRole('button', { name: 'Go lighter' }).click();
+await advice.getByText('1 set less per main lift').waitFor();
 const [day] = await until('daily', (r) => r[0]?.mode === 'lighter');
-assert.deepEqual([day.creatine, day.sleep, day.feel, day.sore], [true, 2, 3, true]);
-await shot('recovery', recovery);
+assert.deepEqual([day.creatine, day.sleep, day.feel, day.sore, day.soreness], [true, 2, 3, true, 4]);
+await shot('recovery', advice);
+await tab('Today');
+await recovery.getByText('You chose to go lighter today').waitFor();
+await page.getByText('• Lighter').waitFor();
 
-// Home or gym on Today changes the listed exercises, not the stored plan.
+// Home or gym on Train changes the listed exercises, not the stored plan. Today has no card for it.
+assert.equal(await page.getByRole('button', { name: 'Gym', exact: true }).count(), 0);
+assert.equal(await page.locator('#training-cardio').count(), 0);
 const plan = JSON.stringify((await rows('plans'))[0]);
+await tab('Train');
 await page.getByRole('button', { name: 'Gym', exact: true }).click();
-await page.locator('summary', { hasText: 'Leg press' }).waitFor();
-await shot('today-gym');
+await page.locator('.item', { hasText: 'Leg press' }).first().waitFor({ state: 'attached' });
+await shot('train-gym');
 assert.equal(JSON.stringify((await rows('plans'))[0]), plan);
 await page.getByRole('button', { name: 'Home', exact: true }).click();
-await page.locator('summary', { hasText: 'Dumbbell squat to bench' }).waitFor();
+await page.locator('.item', { hasText: 'Dumbbell squat to bench' }).first().waitFor({ state: 'attached' });
 
 // Cardio: add, edit, delete.
 const cardio = page.locator('#training-cardio');
@@ -64,55 +72,95 @@ await cardio.getByText('Add cardio').click();
 await cardio.getByRole('button', { name: 'Save cardio' }).click();
 await cardio.getByText('Enter minutes from 1 to 600.').waitFor();
 await cardio.getByLabel('Minutes').fill('22');
-await cardio.getByLabel('Effort').selectOption('moderate');
-await cardio.getByLabel('Miles (optional)').fill('1.2');
-await cardio.getByLabel('Average heart rate (optional)').fill('118');
+await cardio.locator('#training-effort').selectOption('moderate');
+await cardio.getByLabel('Distance (km)').fill('1.2');
+await cardio.getByLabel('Speed (km/h)').fill('5.5');
+await cardio.getByLabel('Incline (%)').fill('4');
+await cardio.getByLabel('RPE, 1 to 10').fill('5');
+await cardio.getByLabel('Average heart rate').fill('118');
+await cardio.getByLabel('Max heart rate').fill('100');
+await cardio.getByRole('button', { name: 'Save cardio' }).click();
+await cardio.getByText('Max heart rate is below the average.').waitFor();
+await cardio.getByLabel('Max heart rate').fill('140');
 await shot('cardio-form', cardio);
 await cardio.getByRole('button', { name: 'Save cardio' }).click();
-await cardio.getByText('22 min, moderate, 1.2 mi, heart rate 118').waitFor();
+await cardio.getByText('22 min, moderate, 1.2 km, 5.5 km/h, 4% incline, RPE 5, heart rate 118, max 140').waitFor();
+const [first] = await rows('cardio');
+assert.equal(first.distance, 0.7456);
+// Miles: the same session, converted. Saving without typing keeps the stored numbers.
 await cardio.getByRole('button', { name: 'Edit', exact: true }).click();
+await cardio.locator('#training-unit').selectOption('mph');
+await until('kv', (r) => r.find((x) => x.key === 'profile').value.speedUnit === 'mph');
+assert.equal(await cardio.getByLabel('Distance (mi)').inputValue(), '0.75');
+await cardio.locator('#training-unit').selectOption('kmh');
 await cardio.getByLabel('Minutes').fill('25');
-await cardio.getByLabel('Type').selectOption('run');
+await cardio.locator('#training-kind').selectOption('run');
 await cardio.getByRole('button', { name: 'Save change' }).click();
 await cardio.getByText('25 min, moderate').waitFor();
-assert.equal((await rows('cardio')).length, 1);
+const edited = await rows('cardio');
+assert.deepEqual([edited.length, edited[0].distance, edited[0].speed], [1, first.distance, first.speed]);
 await shot('cardio', cardio);
-await cardio.getByRole('button', { name: 'Delete' }).click();
-await cardio.getByRole('button', { name: 'Tap again to delete' }).click();
-await until('cardio', (r) => !r.length);
+// A similar later session is compared with it.
+await seed(page, { cardio: [{ ...edited[0], id: 'cardio-old', date: '2030-01-01', at: 1, minutes: 20, avgHr: 126 }] });
+await page.reload();
+await tab('Train');
+await cardio.getByText('5 min longer, heart rate 8 lower.').waitFor();
+await cardio.getByText('Similar sessions (1)').click();
+for (let i = 0; i < 2; i++) {
+  await cardio.getByRole('button', { name: 'Delete' }).first().click();
+  await cardio.getByRole('button', { name: 'Tap again to delete' }).click();
+  await until('cardio', (r) => r.length === 1 - i);
+}
+await tab('Today');
 
-// Start the lighter workout.
+// Start the lighter workout. One step at a time: warm-up, each lift, cardio, cooldown.
 await page.getByRole('button', { name: 'Start workout' }).click();
 await page.getByText('Lighter workout').waitFor();
-assert.equal(await page.locator('#ex-squat-bench .set').count(), 1);
+const step = (id) => page.locator(`#workout-step[data-step="${id}"]`);
+const goTo = (name) => page.locator('.steps-bar').getByRole('button', { name, exact: true }).click();
+const menu = () => page.getByRole('button', { name: 'Workout options' }).click();
+const sheet = page.locator('#sheet');
+const logSet = async (weight) => {
+  await page.getByRole('button', { name: 'Log set', exact: true }).click();
+  if (await sheet.evaluate((el) => el.open)) {
+    await sheet.locator('[data-sheet="weight"]').fill(weight);
+    await sheet.getByRole('button', { name: 'Log set' }).click();
+  }
+  await page.locator('.set-row.saved').first().waitFor();
+};
+await goTo('Dumbbell squat to bench');
+await step('squat-bench').waitFor();
+assert.equal(await page.locator('.set-row').count(), 1);
 let [session] = await rows('sessions');
 assert.equal(session.lighter, true);
 
-// Gym inside the workout, then swap one move.
-await page.getByRole('button', { name: 'Gym', exact: true }).click();
-await page.locator('#ex-leg-press').waitFor();
-const pull = page.locator('.c[id="ex-lat-pulldown"]');
-await pull.getByText('Swap exercise').click();
-await pull.getByRole('button', { name: 'Seated cable row' }).click();
-await page.locator('#ex-cable-row').waitFor();
-await page.locator('#ex-cable-row').getByText('How to do it').click();
-assert.ok(await page.locator('#ex-cable-row img').first().evaluate((i) => i.decode().then(() => i.naturalWidth > 0)));
-await shot('workout-gym', page.locator('#ex-cable-row'));
-await shot('workout-top');
+// Gym inside the workout, from the menu, then swap one move.
+await menu();
+await sheet.getByRole('button', { name: 'Gym', exact: true }).click();
+await step('leg-press').waitFor();
+await page.keyboard.press('Escape');
+await goTo('Lat pulldown');
+await menu();
+await sheet.getByText('Swap exercise').click();
+await sheet.getByRole('button', { name: 'Seated cable row' }).click();
+await step('cable-row').waitFor();
+assert.ok(await step('cable-row').locator('.media img').first().evaluate((i) => i.decode().then(() => i.naturalWidth > 0)));
+await shot('workout-gym');
 
-// A saved set keeps its exercise through a switch and hides the swap control.
-const press = page.locator('#ex-leg-press .set').first();
-await press.getByLabel('lb', { exact: true }).fill('120');
-await press.getByRole('button', { name: '3', exact: true }).click();
-await press.getByRole('button', { name: 'Save set' }).click();
-await page.locator('#ex-leg-press .set.done').waitFor();
-assert.equal(await page.locator('#ex-leg-press').getByText('Swap exercise').count(), 0);
-await page.getByRole('button', { name: 'Home', exact: true }).click();
-await page.locator('#ex-one-arm-row').waitFor();
-assert.equal(await page.locator('#ex-leg-press').count(), 1);
+// A saved set keeps its exercise through a switch and cannot be swapped.
+await goTo('Leg press');
+await logSet('120');
+await menu();
+await sheet.getByText('You can swap a move until its first set is saved.').waitFor();
+assert.equal(await sheet.getByText('Swap exercise').count(), 0);
+await sheet.getByRole('button', { name: 'Home', exact: true }).click();
+await page.keyboard.press('Escape');
+await step('leg-press').waitFor();
+await page.locator('.steps-bar').getByRole('button', { name: 'One-arm dumbbell row', exact: true }).waitFor();
 
 // Treadmill finisher: counted once, removed when unticked.
 const finisher = page.getByRole('checkbox', { name: /treadmill walk.*8 min/i });
+await goTo('Cardio');
 await finisher.check();
 await until('cardio', (r) => r.length === 1 && r[0].minutes === 8 && r[0].effort === 'easy' && r[0].sessionId);
 await finisher.uncheck();
@@ -120,17 +168,20 @@ await until('cardio', (r) => !r.length);
 await finisher.check();
 await until('cardio', (r) => r.length === 1);
 // Cancelling the workout removes it again.
-await page.getByRole('button', { name: 'Cancel workout' }).click();
-await page.getByRole('button', { name: 'Tap again' }).click();
+await menu();
+await sheet.getByRole('button', { name: 'Cancel workout' }).click();
+await sheet.getByRole('button', { name: /Tap again/ }).click();
 await until('cardio', (r) => !r.length);
 await page.getByRole('button', { name: 'Start workout' }).click();
+await goTo('Cardio');
 await finisher.check();
-await page.locator('#ex-squat-bench .set').getByLabel('lb', { exact: true }).fill('20');
-await page.locator('#ex-squat-bench .set').getByRole('button', { name: '3', exact: true }).click();
-await page.locator('#ex-squat-bench .set').getByRole('button', { name: 'Save set' }).click();
-await page.locator('.set.done').waitFor();
-await page.getByRole('button', { name: 'Finish workout' }).click();
-await page.getByText('Workout saved.').waitFor();
+await until('cardio', (r) => r.length === 1);
+await goTo('Dumbbell squat to bench');
+await logSet('20');
+await menu();
+await sheet.getByRole('button', { name: 'Finish workout now' }).click();
+await sheet.getByText('Workout saved.').waitFor();
+await sheet.getByRole('button', { name: 'Done' }).click();
 assert.equal((await rows('cardio')).length, 1);
 
 // Two weeks later: seeded history with fast weight loss and lifts going down.
@@ -144,7 +195,7 @@ await seed(page, {
 });
 await page.clock.setSystemTime(new Date('2030-01-21T14:00:00'));
 await page.reload();
-await tab('Week');
+await tab('Train');
 await page.getByRole('heading', { name: 'Week 3' }).waitFor();
 await page.getByRole('heading', { name: 'Why this week looks like this' }).waitFor();
 await page.getByText('lifts are going down').waitFor();
@@ -165,7 +216,7 @@ await page.evaluate(() => new Promise((res) => {
   };
 }));
 await page.reload();
-await tab('Week');
+await tab('Train');
 await page.getByRole('heading', { name: 'Week 3' }).waitFor();
 assert.equal(await page.getByRole('heading', { name: 'Why this week looks like this' }).count(), 0);
 await tab('Today');

@@ -1,6 +1,11 @@
-// Goals, the countdown, the weekly check-in and the monthly recap.
-import { goalProgress, weekSummary, monthRecap, monthsWithData } from '../reports.js';
-import { addDays, todayIso, weekIndexFor } from '../generator.js';
+// Goals, the countdown, the weekly check-in and the reports.
+import { goalProgress, weekSummary, monthRecap, buildReport, reportText, logSignature, periodOf, shiftPeriod, periodsWithData, REPORT_KINDS } from '../reports.js';
+import { GOAL_KINDS, goalState, goalValue, allSeries } from '../performance.js';
+import { byId } from '../exercises.js';
+import { backHeader, lineChart, icon } from '../ui/parts.js';
+import { openSheet, redrawSheet } from '../ui/sheet.js';
+import { shownWeight, toLb } from '../units.js';
+import { addDays, daysBetween, todayIso, weekIndexFor } from '../generator.js';
 
 const FIELD = 'style="width:100%;background:var(--deep);color:var(--ink);border:1px solid var(--line);border-radius:10px;font:inherit;min-height:44px;padding:4px 10px"';
 const num = (v, places = 0) => (v === null ? null : Number(v.toFixed(places)));
@@ -9,7 +14,9 @@ const dayText = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 export default function setup(ctx) {
   const { esc } = ctx;
-  let month = null;
+  let draft = null; // the goal open in the sheet
+  let report = null; // the period on screen: {kind, start, end}
+  let custom = { from: '', to: '' };
 
   const date = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
     month: 'short', day: 'numeric', ...(iso.slice(0, 4) === todayIso().slice(0, 4) ? {} : { year: 'numeric' }),
@@ -58,21 +65,98 @@ export default function setup(ctx) {
       <button class="go" data-do="goals.save">Save goal</button></form>`;
   }
 
-  ctx.addCard('progress', 5, () => {
+  // ---------- goal list ----------
+  const unitOfBody = () => ctx.profile().bodyUnit || 'lb';
+  const unitFor = (g) => (g.kind === 'weight' ? unitOfBody() : g.kind === 'reps' && byId[g.exId]?.unit === 'sec' ? 'seconds' : GOAL_KINDS[g.kind].unit);
+  const shown = (g, v) => (v === null ? '–' : g.kind === 'weight' ? shownWeight(v, unitOfBody()) : v.toLocaleString('en-US'));
+  const goalName = (g) => `${GOAL_KINDS[g.kind].label}${g.exId ? `: ${byId[g.exId]?.name || g.exId}` : ''}`;
+  const items = (archived) => ctx.S.goalItems.filter((g) => GOAL_KINDS[g.kind] && Boolean(g.archived) === archived).sort((a, b) => a.id.localeCompare(b.id));
+  const short = (iso) => date(iso);
+
+  function goalChart(g, state) {
+    const list = state.history;
+    if (list.length < 2) return '<p class="s">Not enough data yet for a chart.</p>';
+    const x = (d) => daysBetween(list[0].date, d);
+    const to = (v) => Number(shown(g, v).replaceAll(',', ''));
+    const span = x(list.at(-1).date);
+    return lineChart({
+      lines: [{ main: true, points: list.map((p) => ({ x: x(p.date), y: to(p.value), label: short(p.date), text: `${shown(g, p.value)}` })) }],
+      xTicks: [{ x: 0, label: short(list[0].date) }, ...(span ? [{ x: span, label: short(list.at(-1).date) }] : [])],
+      reference: { y: to(g.target), label: 'Target' }, height: 160, count: 4, label: `${goalName(g)} over time`,
+    });
+  }
+
+  function trend(g, state) {
+    if (state.change === null) return 'Not enough data yet';
+    if (!state.change) return 'No change in 4 weeks';
+    const size = g.kind === 'weight' ? shownWeight(Math.abs(state.change), unitOfBody()) : Math.abs(state.change).toLocaleString('en-US');
+    return `${state.change > 0 ? 'Up' : 'Down'} ${size} in 4 weeks`;
+  }
+
+  function goalCard(g) {
+    const state = goalState(g, ctx.S, byId, todayIso());
+    const habit = GOAL_KINDS[g.kind].habit;
+    const unit = esc(unitFor(g));
+    const late = g.kind === 'weight' && g.targetDate ? goalProgress({ targetWeight: g.target, targetDate: g.targetDate, setAt: g.setAt }, ctx.S.body, todayIso()).weight.tooFast : null;
+    const estimate = state.eta ? `Estimate: around ${date(state.eta)} if the recent pace holds. Not a promise.`
+      : habit || state.reached ? '' : 'Not enough data yet to estimate a date.';
+    return `<div class="c goals-item" id="${esc(g.id)}"><div class="r"><h3 style="overflow-wrap:anywhere">${esc(goalName(g))}</h3>${state.reached ? '<span class="badge">Reached</span>' : state.percent === null ? '' : `<span class="s tn">${state.percent}%</span>`}</div>
+      <p class="s">${habit ? 'When set' : 'Start'} ${shown(g, state.start)} · ${habit ? 'Last 7 days' : 'Now'} <b style="color:var(--ink)">${shown(g, state.now)}</b> · Target ${shown(g, g.target)} ${unit}</p>
+      ${state.percent === null ? '<p class="s">Not enough data yet</p>' : bar(state.percent)}
+      <div class="r" role="group" aria-label="Milestones" style="gap:4px">${state.milestones.map((m) => `<span class="badge ${m.done ? '' : 'flat'}" style="flex:1;text-align:center;font-size:.81rem" aria-label="${m.at}% ${m.done ? 'reached' : 'not yet'}">${m.at}%</span>`).join('')}</div>
+      <p class="s">Trend: ${trend(g, state)}${g.targetDate ? ` · By ${date(g.targetDate)}` : ''}</p>
+      ${estimate ? `<p class="s">${estimate}</p>` : ''}
+      ${late ? `<p class="why">That pace means losing more than 1% of your weight each week. About ${shownWeight(late.suggest, unitOfBody())} ${unit} by then is more realistic.</p>` : ''}
+      <details data-key="goals-item-${esc(g.id)}"><summary>History and changes</summary><div style="display:grid;gap:8px">${goalChart(g, state)}
+        <h3>Target changes</h3>${(g.history || []).slice().reverse().map((h) => `<div class="r"><span class="s">${date(h.at)}</span><span class="tn">${shown(g, h.target)} ${unit}</span></div>`).join('')}
+        <div class="chips"><button data-do="goals.edit:${esc(g.id)}">Change target</button><button data-do="goals.archive:${esc(g.id)}">Archive</button></div></div></details></div>`;
+  }
+
+  function goalSheet() {
+    const d = draft;
+    const kind = GOAL_KINDS[d.kind];
+    const series = kind.exercise ? allSeries(ctx.S.sessions, ctx.S.sets, byId) : null;
+    const moves = kind.exercise ? Object.values(byId).filter((e) => (d.kind === 'lift' ? e.unit === 'lb' : ['lb', 'bw', 'sec'].includes(e.unit)))
+      .sort((a, b) => Number(series.has(b.id)) - Number(series.has(a.id)) || a.name.localeCompare(b.name)) : [];
+    if (kind.exercise && !moves.some((e) => e.id === d.exId)) d.exId = moves[0].id;
+    return `<h2>${d.id ? 'Change goal' : 'Add a goal'}</h2>
+      ${d.id ? `<p><b>${esc(goalName(d))}</b></p>` : `<label class="f"><span>Goal</span><select data-change="goals.kind" aria-label="Goal" style="max-width:220px">${Object.entries(GOAL_KINDS).map(([k, v]) => `<option value="${k}" ${k === d.kind ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+      ${kind.exercise ? `<label class="f"><span>Exercise</span><select data-change="goals.exercise" aria-label="Exercise" style="max-width:220px">${moves.map((e) => `<option value="${e.id}" ${e.id === d.exId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>` : ''}`}
+      <label class="f"><span>Target (${esc(unitFor(d))})</span><input id="goals-target" type="number" inputmode="decimal" step="any" value="${esc(d.target)}"></label>
+      <label class="f"><span>Date (optional)</span><input id="goals-date" type="date" min="${addDays(todayIso(), 1)}" value="${esc(d.targetDate)}"></label>
+      ${d.kind === 'weight' || d.kind === 'waist' ? '<p class="s">Your main goal is the one the app uses for workouts and calories.</p>' : ''}
+      <p class="why" id="goals-item-error" role="alert"></p><button class="go" data-do="goals.add">Save</button>`;
+  }
+  const keepDraft = () => { draft.target = document.getElementById('goals-target').value; draft.targetDate = document.getElementById('goals-date').value; };
+
+  ctx.addView('goals', () => {
     const g = goals();
-    if (!g) return `<div class="c"><h2>Set a goal</h2>${form(g)}</div>`;
-    const p = goalProgress(g, ctx.S.body, todayIso());
-    return `<div class="c" id="goals-card"><h2 style="overflow-wrap:anywhere">${esc(g.reason || 'Your goal')}</h2>
+    const p = g && goalProgress(g, ctx.S.body, todayIso());
+    const done = items(true);
+    return `${backHeader('Goals')}<div class="in" style="padding-top:8px">
+      ${g ? `<div class="c" id="goals-card"><h2 style="overflow-wrap:anywhere">${esc(g.reason || 'Your goal')}</h2>
       ${g.targetDate ? countdown(g, p.daysLeft) : ''}${goalBlocks(p, g)}
-      <details data-key="goals-edit"><summary>Change goal</summary>${form(g)}<button class="link" data-do="goals.remove">Remove goal</button></details></div>`;
+      <details data-key="goals-edit"><summary>Change goal</summary>${form(g)}<button class="link" data-do="goals.remove">Remove goal</button></details></div>`
+    : `<div class="c" id="goals-card"><h2>Set a goal</h2>${form(g)}</div>`}
+      ${items(false).map(goalCard).join('')}
+      <button class="ghost" data-do="goals.new">${icon('plus', 20)} Add a goal</button>
+      ${done.length ? `<div class="c" style="padding-block:4px"><details data-key="goals-archive"><summary>Archived goals (${done.length})</summary>${done.map((x) => `<div class="r" style="border-top:1px solid var(--border);padding:8px 0"><span>${esc(goalName(x))}<br><span class="s">Target ${shown(x, x.target)} ${esc(unitFor(x))}</span></span><button data-do="goals.restore:${esc(x.id)}">Restore</button></div>`).join('')}</details></div>` : ''}</div>`;
+  });
+
+  // A way in from Progress.
+  ctx.addCard('progress', 1, () => {
+    const g = goals();
+    const count = items(false).length + (g ? 1 : 0);
+    return `<div class="c" style="padding-block:4px"><button class="item" id="goals-row" data-do="goals.page">${icon('target', 24)}<span class="grow"><b>Goals</b><br><span class="s">${count ? `${count} active` : 'Set your first goal'}</span></span>${icon('chevron-right', 20)}</button></div>`;
   });
 
   ctx.addCard('today', 5, () => {
     const g = goals();
     if (!g?.targetDate) return '';
     const { daysLeft, weight: w } = goalProgress(g, ctx.S.body, todayIso());
-    return `<div class="c" id="goals-countdown"><h3 style="overflow-wrap:anywhere">${esc(g.reason || 'Your goal')}</h3>${countdown(g, daysLeft)}
-      ${w && w.now !== null ? `${bar(w.percent)}<p class="s">Weight ${esc(w.now)} lb, target ${esc(w.target)} lb</p>` : ''}</div>`;
+    const when = daysLeft > 0 ? `${dayText(daysLeft)} to go` : daysLeft === 0 ? 'Today is the day' : 'Date passed';
+    return `<button class="c" id="goals-countdown" data-do="goals.page" style="display:grid;gap:6px;padding:10px 14px;text-align:left;justify-content:stretch;font-weight:400;background:var(--surface)"><span class="r">${icon('target', 20)}<b style="flex:1;overflow-wrap:anywhere">${esc(g.reason || 'Your goal')}</b><span class="s tn">${when}</span></span>
+      ${w && w.now !== null ? bar(w.percent) : ''}</button>`;
   });
 
   // ---------- weekly check-in ----------
@@ -127,10 +211,59 @@ export default function setup(ctx) {
     }).join('');
   });
 
-  // ---------- monthly recap ----------
-  const monthName = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  // ---------- reports ----------
+  const monthName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  function periodName(p) {
+    const year = p.start.slice(0, 4);
+    if (p.kind === 'month') return monthName(p.start);
+    if (p.kind === 'quarter') return `Quarter ${Math.ceil(Number(p.start.slice(5, 7)) / 3)}, ${year}`;
+    if (p.kind === 'half') return `${p.start.slice(5, 7) === '01' ? 'January to June' : 'July to December'} ${year}`;
+    if (p.kind === 'year') return year;
+    return `${date(p.start)} to ${date(p.end)}`;
+  }
+  const reportId = (p) => `report-${p.kind}-${p.start}`;
+  const stored = (p) => ctx.S.reports.find((r) => r.id === reportId(p) && r.end === p.end);
+  const current = (kind) => periodOf(kind, todayIso(), ctx.S, todayIso(), custom);
+  const finished = (kind) => shiftPeriod(current(kind), -1, ctx.S);
 
-  function chart(title, list, key) {
+  // A finished period is kept as it first looked. Returns false when there is nothing to keep.
+  async function keep(p, seen) {
+    const today = todayIso();
+    if (p.kind === 'all' || p.end >= today) return false;
+    const old = stored(p);
+    if (old) {
+      if (seen && !old.seen) await ctx.put('reports', { ...old, seen: true });
+      return false;
+    }
+    const built = buildReport(ctx.S, p, today);
+    if (built.empty) return false;
+    await ctx.put('reports', { id: reportId(p), kind: p.kind, start: p.start, end: p.end, date: today, signature: logSignature(ctx.S, p.start, p.end), report: built, seen });
+    return true;
+  }
+
+  // Once a day, after the app has loaded: save the reports for periods that have ended.
+  let checked = '';
+  ctx.addTick(() => {
+    const today = todayIso();
+    if (checked === today || !ctx.db || !ctx.S.reports || !ctx.kv('profile')?.startDate) return;
+    checked = today;
+    ctx.run(async () => {
+      let saved = false;
+      for (const kind of ['week', 'month', 'quarter', 'half', 'year']) saved = await keep(finished(kind), false) || saved;
+      // Only Today shows the bell, so only Today is drawn again. Never over something being typed.
+      if (saved && document.querySelector('[data-do="notices.open"]') && !document.activeElement?.matches('input, select, textarea')) ctx.render();
+    });
+  });
+
+  ctx.noticeSources.push(() => ['week', 'month'].filter((kind) => stored(finished(kind))?.seen === false).map((kind) => {
+    const p = finished(kind);
+    return [`Your ${REPORT_KINDS[kind].toLowerCase()} report is ready`, periodName(p), `report.open:${kind}:last`];
+  }));
+
+  const reportRows = (list) => list.map(([label, value, delta]) => `<div class="r" style="align-items:flex-start"><span class="s">${esc(label)}</span><span style="text-align:right" class="tn">${value === null ? '<span class="s">Not enough data yet</span>' : esc(value)}${delta ? `<br><span class="s">${esc(delta)}</span>` : ''}</span></div>`).join('');
+  const sectionCards = (built) => built.sections.map((x) => `<div class="c report-section"><h3>${esc(x.title)}</h3>${reportRows(x.rows)}${x.notes.map((n) => `<p class="s">${esc(n)}</p>`).join('')}</div>`).join('');
+
+  function bars(title, list, key) {
     const max = Math.max(1, ...list.map((w) => w[key]));
     const step = 320 / list.length;
     const bars = list.map((w, i) => {
@@ -143,52 +276,105 @@ export default function setup(ctx) {
       <path d="M0 80.5H320" stroke="var(--line)"/>${bars}</svg></div>`;
   }
 
-  // One row: this month, with the change from the month before.
-  function against(label, r, key, unit = '', places = 0) {
-    const now = r[key];
-    const old = r.before?.[key] ?? null;
-    const empty = now === null || (now === 0 && !old);
-    const delta = !empty && old !== null ? `<span class="s"> (${signed(now - old, places)})</span>` : '';
-    return line(label, empty ? null : `${num(now, places)}${unit}${delta}`);
-  }
-
   const photo = (p, label) => (p.image?.startsWith('data:image/') ? `<figure style="margin:0"><img src="${esc(p.image)}" alt="${label} photo" style="width:100%;border-radius:10px;display:block"><figcaption class="s">${date(p.date)}</figcaption></figure>` : '');
-
-  function recap(r) {
-    if (r.workouts < 2) return '<p class="s">Not enough data yet. Finish 2 workouts in a month to see its recap.</p>';
-    const lifts = r.lifts.map((c) => line(esc(c.name), c.weight || c.reps
-      ? `${gain(c)}<span class="s">${c.since === 'first' ? ' this month' : ''}</span>`
-      : '<span class="s">Same</span>')).join('');
-    return `${r.before ? '<p class="s">Numbers in ( ) are the change from the month before.</p>' : ''}
-      ${against('Workouts', r, 'workouts')}${against('Sets', r, 'sets')}${against('Cardio', r, 'cardio', ' min')}
-      ${against('Average weight', r, 'weight', ' lb', 1)}${against('Average calories', r, 'kcal')}${against('Average protein', r, 'protein', ' g')}
-      ${against('Sleep (1 to 5)', r, 'sleep', '', 1)}${against('Feel (1 to 5)', r, 'feel', '', 1)}
-      ${line('Planned workouts done', r.consistency === null ? null : `${r.consistency}%`)}
-      ${line('Good weeks in a row', r.streak)}
-      <p class="s">A good week has at least 3 of every 4 workouts done.</p>
-      ${line('XP earned', r.xp)}
-      ${chart('Workouts each week', r.bars, 'workouts')}${chart('Cardio minutes each week', r.bars, 'cardio')}
-      <h3>Strength</h3>${lifts || '<p class="s">Not enough data yet</p>'}
-      ${r.photos ? `<h3>Photos</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${photo(r.photos[0], 'Earlier')}${photo(r.photos[1], 'Later')}</div>` : ''}
-      ${r.goal && (r.goal.weight || r.goal.waist) ? `<h3>Goal progress</h3>${[['Weight', 'lb', r.goal.weight], ['Waist', 'in', r.goal.waist]].map(([n, u, m]) => (m ? measureBlock(n, u, m) : '')).join('')}` : ''}`;
+  // Extras of the monthly report: weekly bars and the photos from either end of the month.
+  function monthExtras(p, today) {
+    const r = monthRecap(ctx.S, p.start.slice(0, 7), today);
+    return `<div class="c" id="report-charts">${bars('Workouts each week', r.bars, 'workouts')}${bars('Cardio minutes each week', r.bars, 'cardio')}</div>
+      ${r.photos ? `<div class="c" id="report-photos"><h3>Photos</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${photo(r.photos[0], 'Earlier')}${photo(r.photos[1], 'Later')}</div></div>` : ''}`;
   }
 
-  ctx.addCard('progress', 30, () => {
+  ctx.addView('report', () => {
+    const p = report || current('month');
     const today = todayIso();
-    const months = monthsWithData(ctx.S, today);
-    if (!months.length) return '<div class="c" id="goals-month"><h2>Monthly recap</h2><p class="s">Not enough data yet</p></div>';
-    const shown = months.includes(month) ? month : months[0];
-    const r = monthRecap(ctx.S, shown, today);
-    return `<div class="c" id="goals-month"><h2>Monthly recap</h2>
-      <label class="f"><span>Month</span><select data-change="goals.month">${months.map((m) => `<option value="${esc(m)}" ${m === shown ? 'selected' : ''}>${esc(monthName(m))}${m === today.slice(0, 7) ? ' (so far)' : ''}</option>`).join('')}</select></label>
-      ${recap(r)}</div>`;
+    const chips = `<div class="chips" role="group" aria-label="Report length">${Object.entries(REPORT_KINDS).map(([k]) => {
+      const label = { week: 'Week', month: 'Month', quarter: 'Quarter', half: '6 months', year: 'Year', all: 'All', custom: 'Custom' }[k];
+      return `<button class="${p.kind === k ? 'on' : ''}" aria-pressed="${p.kind === k}" style="flex:1 0 22%" data-do="report.open:${k}">${label}</button>`;
+    }).join('')}</div>`;
+    const dates = p.kind === 'custom' ? `<div class="c"><label class="f"><span>From</span><input id="report-from" type="date" max="${today}" value="${esc(custom.from)}"></label>
+      <label class="f"><span>To</span><input id="report-to" type="date" max="${today}" value="${esc(custom.to)}"></label><p class="why" id="report-error" role="alert"></p><button data-do="report.custom">Show these dates</button></div>` : '';
+    if (!p.start) return `${backHeader('Reports')}<div class="in" style="padding-top:8px">${chips}${dates}</div>`;
+    const built = buildReport(ctx.S, p, today);
+    const saved = built.soFar ? null : stored(p);
+    const changed = saved && saved.signature !== logSignature(ctx.S, p.start, p.end);
+    const next = shiftPeriod(p, 1, ctx.S);
+    const earlier = p.kind === 'all' || p.kind === 'custom' ? [] : periodsWithData(ctx.S, p.kind, today).filter((x) => x.start !== p.start);
+    const arrow = (dir, on) => `<button class="icon" data-do="report.step:${dir}" aria-label="${dir < 0 ? 'Previous' : 'Next'} period" ${on ? '' : 'disabled'}>${icon(dir < 0 ? 'chevron-left' : 'chevron-right', 24)}</button>`;
+    return `${backHeader(`${REPORT_KINDS[p.kind]} report`)}<div class="in" style="padding-top:8px">${chips}${dates}
+      <div class="r">${arrow(-1, p.kind !== 'all')}<h2 id="report-period" style="margin:0;text-align:center">${esc(periodName(p))}</h2>${arrow(1, next && next.start <= today)}</div>
+      ${built.soFar && p.kind !== 'all' ? '<p class="s">This period is not over yet, so totals are not complete.</p>' : ''}
+      ${p.kind === 'all' ? '' : '<p class="s">Small numbers are the change from the period before.</p>'}
+      ${changed ? '<p class="why" id="report-changed">Your logs changed after this report was first saved. These are the new numbers.</p>' : ''}
+      ${built.empty ? '<div class="c"><p class="s">Not enough data yet. Nothing was logged in this period.</p></div>' : `${sectionCards(built)}${p.kind === 'month' ? monthExtras(p, today) : ''}
+      <button class="go" data-do="report.export">${icon('download', 20)} Save as a text file</button>`}
+      ${changed ? `<div class="c" style="padding-block:4px"><details data-key="report-first"><summary>First saved version, ${date(saved.date)}</summary><div class="in" style="padding:0">${sectionCards(saved.report)}</div></details></div>` : ''}
+      ${earlier.length ? `<div class="c" style="padding-block:4px"><details data-key="report-earlier-${p.kind}"><summary>Other periods with data</summary><div>${earlier.slice(0, 60).map((x) => `<button class="item report-past" data-do="report.show:${x.start}"><span class="grow">${esc(periodName(x))}</span>${icon('chevron-right', 20)}</button>`).join('')}</div></details></div>` : ''}</div>`;
   });
+
+  async function show(p) {
+    report = p;
+    if (p.start) await keep(p, true);
+    ctx.render(true);
+  }
 
   // ---------- actions ----------
   const close = (key) => document.querySelector(`details[data-key="${key}"]`)?.removeAttribute('open');
   let armed = false;
 
   ctx.addActions({
+    'goals.page': () => ctx.go('goals'),
+    'goals.new'() { draft = { id: null, kind: 'weight', exId: null, target: '', targetDate: '' }; openSheet(goalSheet); },
+    'goals.edit'(id) {
+      const g = ctx.S.goalItems.find((x) => x.id === id);
+      draft = { id, kind: g.kind, exId: g.exId, target: g.kind === 'weight' ? shownWeight(g.target, unitOfBody()) : g.target, targetDate: g.targetDate || '' };
+      openSheet(goalSheet);
+    },
+    async 'goals.add'() {
+      keepDraft();
+      const kind = GOAL_KINDS[draft.kind];
+      const typed = draft.target === '' ? NaN : Number(draft.target);
+      const target = draft.kind === 'weight' ? toLb(typed, unitOfBody()) : typed;
+      const old = ctx.S.goalItems.find((g) => g.id === draft.id);
+      const error = (text) => { document.getElementById('goals-item-error').textContent = text; };
+      const limit = (v) => (draft.kind === 'weight' ? shownWeight(v, unitOfBody(), 0) : v);
+      if (!(target >= kind.min && target <= kind.max)) return error(`Enter a target from ${limit(kind.min)} to ${limit(kind.max)} ${unitFor(draft)}.`);
+      if (draft.targetDate && draft.targetDate <= todayIso() && draft.targetDate !== old?.targetDate) return error('Pick a date after today.');
+      const today = todayIso();
+      const next = old
+        ? { ...old, target, targetDate: draft.targetDate || null, history: old.target === target ? old.history : [...(old.history || []), { at: today, target }] }
+        : { id: `goal-${Date.now()}-${ctx.S.goalItems.length}`, kind: draft.kind, target, unit: kind.unit, exId: kind.exercise ? draft.exId : null, targetDate: draft.targetDate || null, setAt: today, archived: false, history: [{ at: today, target }] };
+      if (!old) next.start = goalValue(next, ctx.S, byId, today);
+      await ctx.put('goalItems', next);
+      ctx.closeSheet();
+      ctx.render();
+    },
+    async 'goals.archive'(id) { await ctx.put('goalItems', { ...ctx.S.goalItems.find((g) => g.id === id), archived: true }); ctx.render(); },
+    async 'goals.restore'(id) { await ctx.put('goalItems', { ...ctx.S.goalItems.find((g) => g.id === id), archived: false }); ctx.render(); },
+    async 'report.open'(kind, which) {
+      if (!REPORT_KINDS[kind]) return;
+      ctx.go('report');
+      await show(kind === 'custom' && !(custom.from && custom.to) ? { kind } : which === 'last' ? finished(kind) : current(kind));
+    },
+    async 'report.step'(dir) {
+      const p = shiftPeriod(report, Number(dir), ctx.S);
+      if (!p || p.start > todayIso()) return;
+      if (p.kind === 'custom') custom = { from: p.start, to: p.end };
+      await show(p);
+    },
+    async 'report.show'(start) { await show(periodOf(report.kind, start, ctx.S, todayIso())); },
+    async 'report.custom'() {
+      const from = document.getElementById('report-from').value;
+      const to = document.getElementById('report-to').value;
+      if (!from || !to || from > to || to > todayIso()) { document.getElementById('report-error').textContent = 'Pick a start date and a later end date, up to today.'; return; }
+      custom = { from, to };
+      await show(current('custom'));
+    },
+    'report.export'() {
+      const text = reportText(buildReport(ctx.S, report, todayIso()), `FitApp ${REPORT_KINDS[report.kind].toLowerCase()} report`);
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      Object.assign(document.createElement('a'), { href: url, download: `fitapp-${report.kind}-${report.start}.txt` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    },
     async 'goals.save'() {
       const f = new FormData(document.getElementById('goals-form'));
       const error = (text) => { document.getElementById('goals-error').textContent = text; };
@@ -230,9 +416,7 @@ export default function setup(ctx) {
     },
   });
   ctx.addChanges({
-    'goals.month'(_, input) {
-      month = input.value;
-      ctx.render();
-    },
+    'goals.kind'(_, input) { keepDraft(); draft.kind = input.value; draft.exId = null; draft.target = ''; redrawSheet(); },
+    'goals.exercise'(_, input) { keepDraft(); draft.exId = input.value; redrawSheet(); },
   });
 }

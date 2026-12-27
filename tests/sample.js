@@ -31,3 +31,21 @@ export function sample({ days = 90, today = todayIso(), name = 'Sam' } = {}) {
   }
   return out;
 }
+
+// Made-up watch rows for screenshots (tests/shots.js with WATCH=1).
+export function watch({ days = 60, today = todayIso() } = {}) {
+  const hourly = [40, 60, 90, 60, 55, 120, 342, 300, 520, 95, 260, 230, 490, 660, 918, 530, 550, 340, 250, 300, 370, 170, 92, 0];
+  const health = [];
+  for (let back = days - 1; back >= 0; back--) {
+    const date = addDays(today, -back);
+    const wave = Math.round(Math.sin(back / 3) * 2);
+    const steps = back ? 6200 + ((back * 977) % 4200) : hourly.reduce((a, b) => a + b, 0);
+    let at = new Date(`${addDays(date, -1)}T23:00:00`).getTime();
+    const stages = [['light', 30], ['deep', 6], ['light', 36], ['awake', 14], ['rem', 34], ['light', 26], ['rem', 8], ['light', 90], ['deep', 40], ['light', 20], ['rem', 66], ['awake', 10], ['light', 62], ['deep', 8], ['rem', 8], ['light', 4]]
+      .map(([stage, min]) => ({ stage, start: at, end: (at += min * 60000) }));
+    const sum = (k) => stages.filter((s) => s.stage === k).reduce((n, s) => n + (s.end - s.start) / 60000, 0);
+    health.push({ id: date, date, source: 'garmin', syncedAt: new Date(`${today}T09:38:00`).toISOString(), sleepHours: back ? 7 + wave / 4 : (sum('rem') + sum('light') + sum('deep')) / 60, hrv: 52 + wave, restingHr: 58 + wave, stress: 30 - wave, steps,
+      stepsHourly: back ? null : hourly, sleep: { awake: sum('awake'), rem: sum('rem'), light: sum('light'), deep: sum('deep'), stages }, bodyBattery: { low: 22, high: 81 }, activeKcal: 430 + wave * 20, intensityMinutes: 24, floors: 6 });
+  }
+  return { health };
+}

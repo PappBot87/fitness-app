@@ -57,7 +57,7 @@ export function lineChart({ lines, xTicks, unit = '', height = 210, reference = 
   const path = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)} ${Y(p.y)}`).join('');
   const last = main.points.at(-1);
   const tipFor = (p) => {
-    const x = Math.max(L + 28, Math.min(R - 22, X(p.x)));
+    const x = Math.max(L + 28, Math.min(R - 26, X(p.x)));
     const y = Y(p.y);
     return `<g class="tip" style="pointer-events:none"><rect x="${x - 34}" y="${y - 52}" width="68" height="38" rx="8" fill="#17171d" stroke="#5a5a68"/><path d="M${X(p.x) - 5} ${y - 14.500}l5 6l5-6" fill="#17171d" stroke="#5a5a68"/><text x="${x}" y="${y - 38}" text-anchor="middle" font-size="10">${esc(p.label)}</text><text x="${x}" y="${y - 22}" text-anchor="middle" font-size="13" font-weight="650" fill="#fff" style="fill:#fff">${esc(p.text ?? `${p.y} ${unit}`)}</text></g>`;
   };
@@ -85,7 +85,7 @@ export function watchCharts() {
     pin.setAttribute('cx', px); pin.setAttribute('cy', py);
     const tip = svg.querySelector('.tip');
     if (!tip) return;
-    const cx = Math.max(58, Math.min(322, px));
+    const cx = Math.max(58, Math.min(318, px));
     const [rect, arrow, a, b] = tip.children;
     rect.setAttribute('x', cx - 34); rect.setAttribute('y', py - 52);
     arrow.setAttribute('d', `M${px - 5} ${py - 14.5}l5 6l5-6`);

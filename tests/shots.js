@@ -26,7 +26,7 @@ await page.getByRole('button', { name: 'Log weight' }).click(); await shot('weig
 await tab('Today');
 await page.getByRole('button', { name: 'Start workout' }).click();
 await shot('warmup');
-await page.locator('.steps-bar button').nth(2).click();
+await page.locator('.steps-bar').getByRole('button', { name: /press/i }).first().click();
 await page.getByRole('button', { name: 'Log set', exact: true }).click();
 if (await page.locator('dialog[open]').count()) { await page.locator('[data-sheet="weight"]').fill('35'); await page.locator('dialog').getByRole('button', { name: 'Log set' }).click(); }
 await shot('workout-rir');
@@ -36,8 +36,9 @@ await page.getByRole('group', { name: 'Reps left in the tank' }).getByRole('butt
 await shot('workout');
 await page.getByRole('button', { name: 'Workout options' }).click(); await shot('workout-menu'); await page.keyboard.press('Escape');
 await page.locator('.set-row .done-dot').first().click(); await shot('set-sheet'); await page.keyboard.press('Escape');
-await page.locator('.steps-bar button').nth(1).click();
-await page.getByRole('button', { name: /View form/ }).click(); await shot('demo');
+await tab('Today'); await tab('Train'); await page.goBack().catch(() => {});
+await page.evaluate(() => { const b = document.createElement('button'); b.dataset.do = 'demo:squat-bench'; document.getElementById('view').append(b); b.click(); });
+await page.getByRole('heading', { name: 'Form cues' }).waitFor(); await shot('demo'); await shot('demo-full', true);
 if (errors.length) console.error('ERRORS', errors);
 await app.close();
 process.exit(errors.length ? 1 : 0);
