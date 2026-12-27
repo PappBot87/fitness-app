@@ -1,7 +1,8 @@
 // Food log, water, daily targets, supplements, recipes, meal prep and groceries.
 import { todayIso, addDays } from '../generator.js';
 import { ACTIVITY, PACES, dailyTarget, maintenanceSuggestion } from '../nutrition.js';
-import { MEALS, FULL_DAY, mealForHour, foodValues, perServingText, dayTotals, weekPattern, lookupBarcode } from '../food-math.js';
+import { MEALS, FULL_DAY, mealForHour, foodValues, perServingText, dayTotals, weekPattern } from '../food-math.js';
+import { lookupBarcode } from '../food-lookup.js';
 import { COMPARISONS, portionDiff, usualFor, rememberPortion, forgetPortion } from '../portions.js';
 import { RECIPES, recipeById, perServing, parseDislikes, filterRecipes, planWeek, storagePlan, prepSteps, groceryList, amountText, groceryText } from '../recipes.js';
 import { appHeader, picker, icon } from '../ui/parts.js';
@@ -155,7 +156,7 @@ export default function setup(ctx) {
     if (!('BarcodeDetector' in window)) return '';
     const input = (id, label, extra = '') => `<label class="btn" style="flex:1">${label}<input id="${id}" type="file" accept="image/*" ${extra} data-change="meals.barcode" hidden></label>`;
     return `<div class="r">${input('meals-scan', 'Scan barcode', 'capture="environment"')}${input('meals-scan-photo', 'Barcode in a photo')}</div>
-      ${message('barcode')}${draft.barcode ? `<label class="f"><span>Remember barcode ${esc(draft.barcode)} for this food</span><input type="checkbox" data-draft="remember" ${draft.remember ? 'checked' : ''}></label>` : ''}`;
+      ${message('barcode')}${draft.barcode && !draft.found ? `<button data-do="meals.lookup">${icon('search', 20)}Look it up online</button><p class="s">Sends only the barcode number to Open Food Facts, a free public food database.</p>` : ''}${draft.barcode ? `<label class="f"><span>Remember barcode ${esc(draft.barcode)} for this food</span><input type="checkbox" data-draft="remember" ${draft.remember ? 'checked' : ''}></label>` : ''}`;
   }
 
   // Photo estimates are paid and off, so nothing shows unless they were set up on this phone.
@@ -207,6 +208,22 @@ export default function setup(ctx) {
   });
 
   // Runs in the background, so it never holds up saving a set.
+  async function runLookup() {
+    const mine = draft;
+    say('barcode', 'Looking it up...');
+    redraw();
+    let found = null;
+    let failed = !navigator.onLine;
+    if (!failed) { try { found = await lookupBarcode(mine.barcode); } catch (err) { console.warn(err); failed = true; } }
+    if (draft !== mine) return; // another food was opened meanwhile
+    flash = null;
+    if (found) {
+      Object.assign(draft, { name: found.name, ...perServingText(found), servings: '1', found: true, uncertain: draft.uncertain || 'Numbers from Open Food Facts' });
+      say('barcode', `Found in Open Food Facts. 1 serving here is ${found.portion}. Anyone can edit that database, so check it against the label.`);
+    } else say('barcode', failed ? 'Could not reach the food database. Type the numbers from the label.' : 'Not in the food database yet. Type the numbers from the label.');
+    redraw();
+  }
+
   async function runEstimate() {
     const photo = draft.photo;
     if (!photo || estimating === photo) return;
@@ -519,6 +536,7 @@ export default function setup(ctx) {
       draft = { ...fresh(), name: f.name, ...perServingText(f), servings, usual: servings, planned: servings, meal: f.meal || '', uncertain: f.uncertain || '', photo: f.photo || null, editing: id };
       openFood();
     }),
+    'meals.lookup': action(() => { runLookup(); }), // not awaited, so the app stays usable while it looks
     'meals.estimate': action(() => { runEstimate(); }),
     'photo.save': async () => {
       const url = photoAi.cleanUrl($('photo-url').value);
@@ -683,13 +701,13 @@ export default function setup(ctx) {
       } catch (err) { console.warn(err); }
       if (!code) { say('barcode', 'No barcode found. Try closer and in good light.'); return redraw(); }
       const saved = ctx.kv('barcodes') || {};
-      const found = (Object.hasOwn(saved, code) ? saved[code] : null) || await lookupBarcode(code);
+      const found = (Object.hasOwn(saved, code) ? saved[code] : null);
       if (found) {
         Object.assign(draft, { name: found.name, ...perServingText(found), servings: '1', barcode: null, source: 'barcode' });
         say('barcode', 'Found in your saved foods. Check the servings.');
       } else {
         Object.assign(draft, { barcode: code, remember: true, source: 'barcode' });
-        say('barcode', 'New barcode. Type the numbers from the label, then save.');
+        say('barcode', 'New barcode. Look it up, or type the numbers from the label.');
       }
       redraw();
     },

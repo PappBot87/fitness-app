@@ -16,7 +16,7 @@ Read this first, then only the files your task touches. Keep it under 80 lines.
 | Weekly plan and rules | `src/generator.js`, `src/progression.js`, `src/adapt.js` | working |
 | Suggested changes, 4-week blocks | `src/coach.js`, `src/features/coach.js` | working: steps up wait for a yes, protective steps apply and can be undone |
 | Body weight, waist | `src/features/weight.js`, `src/weight-math.js` | working |
-| Food | `src/features/meals.js`, `src/food-math.js`, `src/portions.js`, `src/nutrition.js` | working; photo AI is off (it costs money) |
+| Food | `src/features/meals.js`, `src/food-math.js`, `src/portions.js`, `src/nutrition.js` | working; barcode lookup in Open Food Facts (free, `src/food-lookup.js`); photo AI is off (it costs money) |
 | Progress | `src/features/progress.js`, `src/performance.js` | working |
 | Health and readiness | `src/features/recovery.js`, `src/readiness.js`, `src/health.js` | working on typed-in or imported data |
 | Garmin | `src/garmin.js` | import side only; nothing fetches from Garmin yet |

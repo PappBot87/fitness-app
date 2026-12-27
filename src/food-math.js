@@ -62,8 +62,3 @@ export function weekPattern(food, today, proteinTarget = null) {
     topMeal: meals[0]?.label ?? null,
   };
 }
-
-// Online food databases are being checked separately. Until then nothing is looked up.
-export function lookupBarcode(code) {
-  return null;
-}

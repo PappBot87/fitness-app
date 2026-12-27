@@ -41,7 +41,7 @@ Each `src/features/<name>.js` default-exports `setup(ctx)`, called once before d
 - `ctx.addActions({'food.add': async (arg) => {}})` runs from `data-do="food.add:arg"` on a button.
 - `ctx.addChanges({'food.photo': async (arg, input) => {}})` runs from `data-change="food.photo:arg"`.
 - Arguments are split on `:`. Prefix every action and element id with the module's area.
-- Escape every stored string with `ctx.esc`. No `alert`/`confirm`, no inline handlers, no network calls (only `src/photo-ai.js` may, for photo estimates).
+- Escape every stored string with `ctx.esc`. No `alert`/`confirm`, no inline handlers, no network calls (only `src/photo-ai.js` may, for photo estimates, and `src/food-lookup.js`, for a barcode number you choose to look up).
 - `render()` rebuilds the page and drops unsaved form text, so only call it after an action. `<details data-key="unique">` stay open.
 - Keep the maths in pure, exported functions in their own file so `node --test` can check them.
 

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays } from '../src/generator.js';
 import { dailyTarget, maintenanceSuggestion, restingBurn, targetWeight, fatTarget, carbTarget, fibreTarget } from '../src/nutrition.js';
-import { mealForHour, foodValues, perServingText, dayTotals, weekPattern, lookupBarcode } from '../src/food-math.js';
+import { mealForHour, foodValues, perServingText, dayTotals, weekPattern } from '../src/food-math.js';
+import { readProduct } from '../src/food-lookup.js';
 import { portionDiff, usualFor, rememberPortion, forgetPortion } from '../src/portions.js';
 import { RECIPES, INGREDIENTS, recipeById, perServing, filterRecipes, parseDislikes, planWeek, storagePlan, prepSteps, groceryList, amountText, groceryText } from '../src/recipes.js';
 
@@ -94,7 +95,16 @@ test('portions and barcodes', () => {
   assert.equal(usualFor(memory, 'test oats'), 1.5);
   assert.equal(usualFor(memory, 'constructor'), null);
   assert.deepEqual(forgetPortion(memory, 'TEST OATS'), {});
-  assert.equal(lookupBarcode('0000000000000'), null);
+});
+
+test('a looked-up product is read per serving or per 100 g, and unknown values stay unknown', () => {
+  const product = (o) => ({ status: 1, product: { product_name: 'Test bar', brands: 'Acme,Other', ...o } });
+  assert.equal(readProduct({ status: 0 }), null);
+  assert.equal(readProduct(product({ nutriments: { proteins_100g: 5 } })), null);
+  assert.deepEqual(readProduct(product({ nutriments: { 'energy-kcal_100g': 400, proteins_100g: '10', fat_100g: '' } })), { name: 'Test bar (Acme)', portion: '100 g', kcal: 400, protein: 10, carbs: null, fat: null, fibre: null });
+  const served = readProduct(product({ serving_size: '1 bar (40 g)', serving_quantity: '40', nutriments: { 'energy-kcal_100g': 400, proteins_100g: 10 } }));
+  assert.deepEqual([served.portion, served.kcal, served.protein, served.fat], ['1 bar (40 g)', 160, 4, null]);
+  assert.equal(readProduct(product({ nutriments: { 'energy-kcal_100g': -5 } })), null);
 });
 
 const days = (n, fn) => Array.from({ length: n }, (_, i) => fn(addDays(TODAY, -n + i), i));

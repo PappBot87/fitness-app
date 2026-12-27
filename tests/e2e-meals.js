@@ -250,6 +250,27 @@ try {
   assert.equal(await page.locator('#meals-kcal').inputValue(), '210');
   await button('Close').click();
 
+  // The free database, answered by a stand-in. Nothing is sent before the button is tapped, and then only the number.
+  const asked = [];
+  let answer = { status: 200, json: { status: 1, product: { product_name: 'Sample yogurt <b>', brands: 'Acme', nutriments: { 'energy-kcal_100g': 97, proteins_100g: 9 } } } };
+  await page.context().route('https://world.openfoodfacts.org/**', (r) => { asked.push(r.request()); return r.fulfill({ ...answer, headers: { 'access-control-allow-origin': '*' } }); });
+  await page.evaluate(() => { window.BarcodeDetector = class { async detect() { return [{ rawValue: '0000000000024' }]; } }; });
+  await scan();
+  await button('Look it up online').waitFor();
+  assert.equal(asked.length, 0);
+  await button('Look it up online').click();
+  await page.getByText('1 serving here is 100 g').waitFor();
+  assert.match(asked[0].url(), /\/product\/0000000000024\.json\?fields=/);
+  assert.equal(asked[0].headers().referer, undefined);
+  assert.deepEqual([await page.locator('#meals-name').inputValue(), await page.locator('#meals-kcal').inputValue(), await page.locator('#meals-fat').inputValue()], ['Sample yogurt <b> (Acme)', '97', '']);
+  await button('Close').click();
+  answer = { status: 503, body: '' };
+  await scan();
+  await button('Look it up online').click();
+  await page.getByText('Could not reach the food database.').waitFor();
+  await button('Close').click();
+  errors.splice(0, errors.length, ...errors.filter((e) => !/503/.test(e)));
+
   assert.deepEqual(errors, []);
   console.log('Meals e2e passed.');
 } catch (err) {
