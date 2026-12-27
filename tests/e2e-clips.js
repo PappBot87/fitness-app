@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { EXERCISES } from '../src/exercises.js';
 import { start } from './harness.js';
 
+const ids = EXERCISES.filter((e) => e.clip).map((e) => e.id);
+if (!ids.length) { console.log('no clips yet, nothing to test'); process.exit(0); }
 const { url, context, close } = await start();
 const page = await context.newPage();
 page.setDefaultTimeout(8000);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-const ids = EXERCISES.filter((e) => e.clip).map((e) => e.id);
 const open = async (id) => {
   const box = page.locator(`#app details, main details`).filter({ has: page.locator(`[data-clip="${id}"]`) }).first();
   if (!await box.evaluate((d) => d.open)) await box.locator('summary').first().click();
