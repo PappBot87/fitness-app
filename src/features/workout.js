@@ -3,7 +3,7 @@ import { byId } from '../exercises.js';
 import { swapOptions } from '../generator.js';
 import { currentWeight, lastPerformance, lighterWeight, XP_PER_WORKOUT, XP_PER_SET } from '../progression.js';
 import { secondsLeft, clock } from '../timer.js';
-import { elapsedMs, pausedFor, clockLong, durationText, warmupSets, setVolume, newRecords } from '../workout-math.js';
+import { elapsedMs, pausedFor, idleGap, clockLong, durationText, warmupSets, setVolume, newRecords } from '../workout-math.js';
 import { icon, esc, backHeader, segmented } from '../ui/parts.js';
 import { openSheet, closeSheet, redrawSheet, sheetOpen } from '../ui/sheet.js';
 import { media, poses } from './demo.js';
@@ -27,9 +27,14 @@ export default function setup(ctx) {
   const step = () => ctx.profile().step;
   const setsOf = (session, exId) => ctx.S.sets.filter((s) => s.sessionId === session.id && s.exId === exId).sort((x, y) => x.n - y.n);
   const rowsFor = (session, ex) => Math.max(1, ex.sets + (session.extra?.[ex.exId] || 0), ...setsOf(session, ex.exId).map((s) => s.n));
-  const rules = (ex) => ({ repMin: ex.repMin, repMax: ex.repMax, step: step(), max: byId[ex.exId]?.machine ? 500 : ctx.profile().maxWeight });
+  const rules = (ex) => ({ repMin: ex.repMin, repMax: ex.repMax, step: step(), max: byId[ex.exId]?.machine ? 500 : ctx.profile().maxWeight, now: Date.now() });
   const parse = (key) => { const [sid, exId, n] = key.split('|'); const session = ctx.S.sessions.find((s) => s.id === sid); return { session, exId, n: Number(n), ex: session?.day.exercises.find((x) => x.exId === exId) }; };
-  const patch = async (changes) => { await ctx.db.put('sessions', { ...a(), ...changes }); await ctx.load(); };
+  const patch = async (changes) => {
+    const now = Date.now();
+    const gap = idleGap(a(), ctx.S.sets, now);
+    await ctx.db.put('sessions', { ...a(), ...(gap && { pausedMs: (a().pausedMs || 0) + gap, idle: true }), touchedAt: now, ...changes });
+    await ctx.load();
+  };
 
   const steps = (s) => ['warm', ...s.day.exercises.map((x) => x.exId), 'fin', 'cool'];
   const at = (s) => Math.min(s.step ?? 0, steps(s).length - 1);
@@ -57,7 +62,11 @@ export default function setup(ctx) {
       return { weight: easy ? Math.min(rules(ex).max, prev.weight + step()) : prev.weight, reps: prev.reps, rir: null, easy };
     }
     const w = currentWeight(ex.exId, ctx.S.sessions, ctx.S.sets, ctx.kv(`weight:${ex.exId}`), rules(ex), session.id);
-    return { weight: w.weight === null ? '' : session.lighter ? lighterWeight(w.weight, step()) : w.weight, reps: w.last?.sets[0]?.reps ?? ex.repMin, rir: null };
+    // A heavier weight starts at the bottom of the range. Otherwise it is last time's reps, kept inside this block's range.
+    const before = w.last && Math.max(...w.last.sets.map((s) => s.weight));
+    const lastReps = w.last?.sets[0]?.reps ?? ex.repMin;
+    const reps = e.unit !== 'lb' ? lastReps : w.weight > before ? ex.repMin : Math.min(ex.repMax, Math.max(ex.repMin, lastReps));
+    return { weight: w.weight === null ? '' : session.lighter ? lighterWeight(w.weight, step()) : w.weight, reps, rir: null };
   }
   const nextOpen = (session, ex) => { for (let n = 1; n <= rowsFor(session, ex); n++) if (!ctx.S.sets.some((s) => s.id === `${session.id}|${ex.exId}|${n}`)) return n; return null; };
 
@@ -143,7 +152,7 @@ export default function setup(ctx) {
     const { ex, n, session } = parse(edit.key);
     const e = byId[ex.exId];
     const saved = ctx.S.sets.some((s) => s.id === edit.key);
-    const stepper = (field, label, by) => `<div class="stepper"><button data-do="set.bump:${field}:${-by}" aria-label="Less ${label}">${icon('minus')}</button><label><input type="number" inputmode="decimal" min="0" value="${esc(edit[field])}" data-sheet="${field}" aria-label="${label}">${label}</label><button data-do="set.bump:${field}:${by}" aria-label="More ${label}">${icon('plus')}</button></div>`;
+    const stepper = (field, label, by) => `<div class="stepper"><button data-do="set.bump:${field}:${-by}" aria-label="Less ${label}">${icon('minus')}</button><label><input type="text" inputmode="decimal" maxlength="6" autocomplete="off" value="${esc(edit[field])}" data-sheet="${field}" aria-label="${label}">${label}</label><button data-do="set.bump:${field}:${by}" aria-label="More ${label}">${icon('plus')}</button></div>`;
     return `<h2>Set ${n}, ${esc(e.name)}</h2>
       ${e.unit === 'lb' ? stepper('weight', 'lb', step()) : ''}${stepper('reps', unitLabel(e), 1)}
       <p class="s">Reps left in the tank (optional)${edit.rir === null ? '' : `. That is RPE ${edit.rir >= 4 ? '6 or lower' : 10 - edit.rir}.`}</p><div class="chips" role="group" aria-label="Reps left in the tank">${RIR.map(([v, l]) => `<button class="${String(edit.rir) === v ? 'on' : ''}" aria-pressed="${String(edit.rir) === v}" data-do="set.pickRir:${v}">${l}</button>`).join('')}</div>
@@ -182,6 +191,7 @@ export default function setup(ctx) {
     const volume = Math.round(mine.reduce((sum, x) => sum + setVolume(x, byId[x.exId]), 0));
     return `<div style="text-align:center;display:grid;gap:6px;justify-items:center;color:var(--violet)">${icon('trophy', 52)}<h2 style="color:var(--ink)">${esc(s.title)} done</h2><p class="s">Workout saved. You earned ${XP_PER_WORKOUT + mine.length * XP_PER_SET} XP.</p></div>
       <div class="stats"><div><b>${durationText(elapsedMs(s, s.finishedAt))}</b><span class="s">training</span></div><div><b>${mine.length}</b><span class="s">sets</span></div><div><b>${volume.toLocaleString('en-US')} lb</b><span class="s">total lifted</span></div><div><b>${records.length}</b><span class="s">${records.length === 1 ? 'personal best' : 'personal bests'}</span></div></div>
+      ${s.idle ? '<p class="s">This workout was left open for a while. Time without any tap for over an hour is not counted.</p>' : ''}
       ${records.map((r) => `<p>${icon('star', 20).replace('class="i"', 'class="i" style="display:inline;vertical-align:-4px;color:var(--ok)"')} <b>${esc(byId[r.exId].name)}</b>: ${r.kind === 'weight' ? `${r.weight} lb, up from ${r.before} lb` : `${r.weight} lb for ${r.reps} reps, up from ${r.before}`}</p>`).join('')}
       <button class="go" data-do="sheet.close">Done</button>`;
   };
@@ -197,8 +207,15 @@ export default function setup(ctx) {
   async function store(key, v) {
     const { session, ex, n } = parse(key);
     const e = byId[ex.exId];
-    problem = e.unit === 'lb' && (v.weight === '' || v.weight === null || !(Number(v.weight) >= 0)) ? 'Enter the weight first.' : !(Number(v.reps) > 0) ? 'Enter the reps first.' : '';
+    problem = e.unit === 'lb' && (v.weight === '' || v.weight === null || !(Number(v.weight) >= 0)) ? 'Enter the weight first.' : !(Number(v.reps) > 0) ? 'Enter the reps first.' : Number(v.reps) > 999 ? 'Check the reps.' : '';
     if (problem) return false;
+    const most = rules(ex).max;
+    if (e.unit === 'lb' && Number(v.weight) > most && armed !== `heavy-${v.weight}`) {
+      armed = `heavy-${v.weight}`;
+      problem = `${v.weight} lb is above ${e.machine ? `${most} lb` : `your heaviest dumbbell (${most} lb)`}. Tap again to save it anyway.`;
+      return false;
+    }
+    if (session.status === 'active') await (session.pausedAt ? ctx.actions['workout.resume']() : patch({}));
     const old = ctx.S.sets.find((s) => s.id === key);
     const target = { restPlanned: ex.rest, targetMin: ex.repMin, targetMax: ex.repMax };
     await ctx.db.put('sets', { ...target, ...old, id: key, sessionId: session.id, exId: ex.exId, n, weight: e.unit === 'lb' ? Number(v.weight) : 0, reps: Number(v.reps), rir: v.rir ?? null, at: old?.at || Date.now() });
@@ -219,7 +236,7 @@ export default function setup(ctx) {
       const { session, ex, n } = parse(key);
       const v = values(session, ex, n);
       if (byId[ex.exId].unit === 'lb' && v.weight === '') { edit = { key, ...v }; problem = ''; return openSheet(setSheet); }
-      await store(key, v);
+      if (!await store(key, v)) { edit = { key, ...v }; return openSheet(setSheet); }
       ctx.render();
       just = '';
     },
@@ -267,6 +284,7 @@ export default function setup(ctx) {
     },
     history(exId) { openSheet(historySheet(exId)); },
     async finish() {
+      await patch({});
       const s = a();
       const n = ctx.S.sets.filter((x) => x.sessionId === s.id).length;
       if (!n) return;
@@ -275,6 +293,7 @@ export default function setup(ctx) {
       const done = ctx.S.sessions.find((x) => x.id === s.id);
       ctx.endWorkout();
       closeSheet();
+      await ctx.ensurePlan();
       ctx.go('today');
       openSheet(summary(done, newRecords(done, ctx.S.sessions, ctx.S.sets, byId)));
       if (ctx.profile().haptic !== false) navigator.vibrate?.([40, 60, 80]);
@@ -289,6 +308,7 @@ export default function setup(ctx) {
       armed = '';
       ctx.endWorkout();
       closeSheet();
+      await ctx.ensurePlan();
       ctx.go('today');
     },
   });

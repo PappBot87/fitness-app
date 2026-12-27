@@ -65,9 +65,10 @@ export function dailyTarget(nutrition, bodyRows, today) {
   if (missing.length) return { kcal: null, protein: null, missing };
   const bmr = restingBurn({ sex: n.sex, age, heightIn: n.heightIn, weightLb });
   const maintenance = Math.max(bmr, bmr * ACTIVITY[n.activity].factor + (n.adjust || 0));
-  const floor = up10(Math.max(bmr, maintenance - Math.min(MAX_DEFICIT, MAX_DEFICIT_SHARE * maintenance)));
-  // No weight-loss target for people still growing.
-  const rate = age < 18 ? 0 : (PACES[n.pace]?.rate ?? 0);
+  const underweight = (703 * weightLb) / n.heightIn ** 2 < 18.5; // body mass index
+  const floor = up10(underweight ? maintenance : Math.max(bmr, maintenance - Math.min(MAX_DEFICIT, MAX_DEFICIT_SHARE * maintenance)));
+  // No weight-loss target for people still growing or already underweight.
+  const rate = age < 18 || underweight ? 0 : (PACES[n.pace]?.rate ?? 0);
   const wanted = n.kcalOverride > 0 ? n.kcalOverride : maintenance - (rate * weightLb * KCAL_PER_LB) / 7;
   const kcal = Math.max(floor, up10(wanted));
   const protein = n.proteinOverride > 0

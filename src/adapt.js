@@ -156,7 +156,7 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
     reasons.push('Your heart rate ran high on easy walks. Slow down a little; the time stays the same.');
   } else if (pace === 'steady') {
     walkDelta = 0;
-    reasons.push('Your watch numbers look good, so the workout walk can be a little brisker, not longer.');
+    reasons.push('Your watch numbers look good, so a slightly brisker workout walk is an option. Not a longer one.');
   }
 
   // Said last, once every warning has had its turn, so it never contradicts them.

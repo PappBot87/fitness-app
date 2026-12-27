@@ -43,7 +43,7 @@ button:disabled{opacity:.4}
 button.on{background:var(--violet);border-color:var(--violet);color:var(--on-violet)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:44px;flex:1;padding:0 8px;font-size:.94rem}
 .seg{display:flex;border:1px solid var(--border2);border-radius:var(--r-m);overflow:hidden}
-.seg button{flex:1;border:0;background:none;border-radius:11px;min-height:44px;padding:0 4px;font-size:.94rem;font-weight:500}
+.seg button{flex:1;border:0;background:none;border-radius:11px;min-height:44px;padding:0 4px;font-size:min(.94rem,4.4vw);font-weight:500}
 .seg button.on{background:var(--grad);color:var(--on-violet);font-weight:600}
 .pick{position:relative;display:flex;align-items:center;gap:12px;border:1px solid var(--border2);border-radius:var(--r-m);min-height:46px;padding:0 14px;background:var(--bg2)}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
@@ -51,7 +51,7 @@ button.on{background:var(--violet);border-color:var(--violet);color:var(--on-vio
 .pick:focus-within{outline:2px solid var(--violet);outline-offset:2px}
 label.f{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px}
 input[type=number],input[type=date],input[type=time],input[type=text],input[type=url],input[type=password],select,textarea{background:var(--bg2);color:var(--ink);border:1px solid var(--border2);border-radius:var(--r-s);font:inherit;min-height:46px;padding:4px 12px}
-input[type=number]{width:104px;appearance:textfield}input::-webkit-inner-spin-button{display:none}
+input[inputmode=decimal],input[inputmode=numeric]{width:104px}
 input.wide,textarea.wide,select.wide{width:100%}
 textarea{min-height:76px;padding:10px 12px;resize:vertical}
 input[type=checkbox]{width:24px;height:24px;accent-color:var(--violet);flex:none}
@@ -67,9 +67,9 @@ details[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
 .dot::after{content:'';position:absolute;top:9px;right:10px;width:9px;height:9px;border-radius:9px;background:var(--violet);border:2px solid var(--bg)}
 .back{display:flex;align-items:center;gap:6px;padding:6px 6px 0;min-height:52px}
 .back h1,.back .t{font-size:1.32rem;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.titlerow{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.titlerow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--bg);border-top:1px solid #23232b;padding:7px 4px calc(6px + var(--safe-b));z-index:3}
-nav button{flex:1;max-width:112px;flex-direction:column;gap:3px;padding:0;min-height:52px;background:none;border:0;border-radius:var(--r-s);font-size:.81rem;font-weight:500;color:#d6d6de}
+nav button{flex:1;max-width:112px;flex-direction:column;gap:3px;padding:0;min-height:52px;background:none;border:0;border-radius:var(--r-s);font-size:min(.81rem,3.5vw);font-weight:500;color:#d6d6de}
 nav button.on{background:none;color:var(--violet);font-weight:600}
 nav button.on .fill{fill:currentColor}
 /* ---------- today ---------- */
@@ -142,7 +142,7 @@ nav button.on .fill{fill:currentColor}
 .badge{background:var(--ok);color:#0c2413;border-radius:9px;padding:5px 10px;font-weight:650;font-size:.94rem;white-space:nowrap;flex:none}.badge.flat{background:var(--track);color:var(--ink)}.badge.down{background:rgba(251,113,133,.2);color:var(--bad)}
 .gauge{position:relative;margin:0 auto -14px;width:min(100%,280px);text-align:center}
 .gauge .mid{position:absolute;inset:36% 0 auto}
-.macro{display:grid;grid-template-columns:62px 1fr 88px;gap:12px;align-items:center;min-height:28px}.macro .bar{height:10px}.macro>:last-child{text-align:right;font-size:.875rem;font-variant-numeric:tabular-nums}
+.macro{display:grid;grid-template-columns:minmax(62px,max-content) minmax(24px,1fr) minmax(88px,max-content);gap:12px;align-items:center;min-height:28px}.macro .bar{height:10px}.macro>:last-child{white-space:nowrap;text-align:right;font-size:.875rem;font-variant-numeric:tabular-nums}
 .item{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;text-align:left;justify-content:flex-start;background:none;border:0;border-top:1px solid var(--border);border-radius:0;padding:0;font-weight:450}
 .item:first-of-type{border-top:0}.item>.grow{flex:1;overflow:hidden;text-overflow:ellipsis}.item b{font-weight:600}
 .meal{padding:0;overflow:hidden;min-height:78px;display:flex;align-items:center;gap:14px;width:100%;text-align:left;justify-content:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-m);padding-right:10px;font-weight:450}
@@ -161,7 +161,7 @@ dialog.sheet{position:fixed;inset:auto 0 0;width:100%;max-width:560px;margin:0 a
 .stepper{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;gap:8px}
 .stepper button{min-height:60px}
 .stepper label{text-align:center;color:var(--dim);font-size:.875rem}
-.stepper input[type=number]{display:block;width:100%;background:none;border:0;min-height:0;padding:0;text-align:center;font-size:2.4rem;font-weight:650;font-variant-numeric:tabular-nums}
+.stepper input{display:block;width:100%;background:none;border:0;min-height:0;padding:0;text-align:center;font-size:2.4rem;font-weight:650;font-variant-numeric:tabular-nums}
 /* ---------- older building blocks, restyled ---------- */
 .demo{background:radial-gradient(circle at 50% 40%,#2a2533,#141319 75%);border-radius:var(--r-m);position:relative;height:260px;overflow:hidden}
 .set{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r-m);padding:11px;display:grid;gap:8px}
@@ -170,7 +170,8 @@ dialog.sheet{position:fixed;inset:auto 0 0;width:100%;max-width:560px;margin:0 a
 .step{display:flex;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-m)}
 .step button{background:none;border:0;width:44px;flex:none;padding:0}
 .step label{flex:1;text-align:center;font-size:.75rem;color:var(--faint)}
-.step input[type=number]{display:block;width:100%;min-height:0;background:none;border:0;font-size:1.5rem;font-weight:650;text-align:center;padding:2px 0 0}
+.step input{display:block;width:100%;min-height:0;background:none;border:0;font-size:1.5rem;font-weight:650;text-align:center;padding:2px 0 0}
 .view-in{animation:fade var(--med) var(--ease)}@keyframes fade{from{opacity:0;transform:translateY(6px)}}
 @media (orientation:landscape) and (max-height:500px){.media{height:130px}.stage{aspect-ratio:16/9}.hero{min-height:240px}nav button{flex-direction:row}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[tabindex='-1']:focus{outline:none}

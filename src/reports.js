@@ -92,7 +92,8 @@ function measures(data, from, to, today) {
   for (const f of between(rows(data, 'food'), from, to).filter((r) => r.date < today)) {
     days[f.date] ||= { kcal: 0, protein: 0 };
     days[f.date].kcal += f.kcal || 0;
-    days[f.date].protein += f.protein || 0;
+    // A food without a protein number makes that day's protein unknown, never zero.
+    days[f.date].protein = f.protein == null || days[f.date].protein === null ? null : days[f.date].protein + f.protein;
   }
   const food = Object.values(days);
   const daily = between(rows(data, 'daily'), from, to);
@@ -104,7 +105,8 @@ function measures(data, from, to, today) {
     weighIns: weights.length,
     foodDays: food.length,
     kcal: mean(food.map((d) => d.kcal)),
-    protein: mean(food.map((d) => d.protein)),
+    protein: mean(food.map((d) => d.protein).filter((p) => p !== null)),
+    proteins: food.map((d) => d.protein).filter((p) => p !== null),
     sleep: mean(daily.map((d) => d.sleep).filter(Boolean)),
     feel: mean(daily.map((d) => d.feel).filter(Boolean)),
   };
@@ -346,8 +348,11 @@ export function buildReport(data, period, today) {
   const lb = (v) => `${shownWeight(v, bodyUnit)} ${bodyUnit}`;
   const prev = shiftPeriod(period, -1, data);
   const now = numbers(data, start, to, today);
-  const old = prev ? numbers(data, prev.start, prev.end, today) : null;
-  const had = Boolean(prev) && dated(data).some((r) => r.date >= prev.start && r.date <= prev.end);
+  // A period that is still going is compared with the same number of days, not with a whole one.
+  const sameDay = prev && addDays(prev.start, daysBetween(start, to));
+  const prevEnd = prev && end >= today && sameDay < prev.end ? sameDay : prev?.end;
+  const old = prev ? numbers(data, prev.start, prevEnd, today) : null;
+  const had = Boolean(prev) && dated(data).some((r) => r.date >= prev.start && r.date <= prevEnd);
   // Counts of nothing only mean something once the app was in use.
   const count = (o, key) => (!o || !had ? null : o[key]);
   const before = (key) => (had ? old[key] : null);
@@ -358,7 +363,7 @@ export function buildReport(data, period, today) {
   const add = (title, lines, notes = []) => sections.push({ title, rows: lines, notes });
 
   add('Training', [
-    ['Planned workouts', planned ? String(planned) : null, null],
+    end >= today ? ['Planned so far', String(planned), null] : ['Planned workouts', planned ? String(planned) : null, null],
     compare('Workouts done', now.workouts, count(old, 'workouts')),
     ['Consistency', planned ? `${Math.min(100, Math.round((now.workouts / planned) * 100))}%` : null, null],
     timeLine,
@@ -380,7 +385,7 @@ export function buildReport(data, period, today) {
     const unit = byId[exId].unit;
     const tag = { lb: ' lb', bw: ' reps', sec: ' s' }[unit];
     const top = Math.max(...mine.map((w) => w.value));
-    const earlier = prev ? list.filter((w) => w.date >= prev.start && w.date <= prev.end) : [];
+    const earlier = prev ? list.filter((w) => w.date >= prev.start && w.date <= prevEnd) : [];
     const base = earlier.length ? Math.max(...earlier.map((w) => w.value)) : mine.length > 1 ? mine[0].value : null;
     lifts.push([byId[exId].name, `${top}${tag}`, base === null ? null : top === base ? 'Same' : `${signedText(top - base, 1, tag)}${earlier.length ? '' : ' since first'}`]);
   }
@@ -396,10 +401,12 @@ export function buildReport(data, period, today) {
   ];
   add('Needs attention', attention.length ? attention : [['Exercises', now.workouts ? 'Nothing stands out' : null, null]]);
 
+  const miles = profile.speedUnit === 'mph';
+  const far = (mi) => (mi === null || miles ? mi : mi * 1.609344);
   add('Cardio', [
     compare('Cardio minutes', now.cardioMinutes, had ? old.cardio : null, { unit: ' min' }),
     compare('Cardio sessions', now.cardioTimes || null, had ? old.cardioTimes : null),
-    compare('Distance', now.distance, before('distance'), { unit: ' mi', digits: 1 }),
+    compare('Distance', far(now.distance), far(before('distance')), { unit: miles ? ' mi' : ' km', digits: 1 }),
     compare('Average heart rate', now.cardioHr, before('cardioHr'), { unit: ' bpm' }),
   ]);
 
@@ -418,15 +425,13 @@ export function buildReport(data, period, today) {
 
   const nutrition = kvValue(data, 'nutrition');
   const target = dailyTarget(nutrition, rows(data, 'body'), to);
-  const days = {};
-  for (const f of between(rows(data, 'food'), start, to).filter((r) => r.date < today)) days[f.date] = (days[f.date] || 0) + (f.protein || 0);
-  const hit = Object.values(days).filter((p) => target.protein && p >= target.protein * 0.9).length;
+  const hit = now.proteins.filter((p) => target.protein && p >= target.protein).length;
   add('Food', [
     ['Days with food logged', now.foodDays ? `${now.foodDays} of ${daysBetween(start, to) + 1}` : null, null],
     compare('Average calories', now.kcal, before('kcal')),
     compare('Average protein', now.protein, before('protein'), { unit: ' g' }),
-    ['Protein target met', target.protein && now.foodDays ? `${hit} of ${now.foodDays} logged days` : null, null],
-  ], target.protein && now.foodDays ? [`Met means at least 90% of your current target of ${target.protein} g.`] : []);
+    ['Protein target met', target.protein && now.proteins.length ? `${hit} of ${now.proteins.length} days` : null, null],
+  ], target.protein && now.foodDays ? [`Measured against your current target of ${target.protein} g, on days where every food has a protein number.`] : []);
 
   add('Activity and recovery', [
     compare('Average daily steps', now.steps, before('steps')),
@@ -473,7 +478,7 @@ export function buildReport(data, period, today) {
 }
 
 export function reportText(report, title) {
-  const lines = [title, `${report.start} to ${report.end}${report.soFar ? ' (not over yet)' : ''}`, 'Changes are against the period before.'];
+  const lines = [title, `${report.start} to ${report.end}${report.soFar ? ' (not over yet)' : ''}`, `Changes are against the ${report.soFar ? 'same days of the ' : ''}period before.`];
   for (const s of report.sections) {
     lines.push('', s.title.toUpperCase());
     for (const [label, value, delta] of s.rows) lines.push(`${label}: ${value ?? 'Not enough data yet'}${delta ? ` (${delta})` : ''}`);

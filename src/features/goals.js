@@ -31,6 +31,11 @@ export default function setup(ctx) {
       <p class="s">Start ${esc(m.start)} · Now ${esc(m.now)} · Target ${esc(m.target)} ${unit}</p></div>`;
   }
 
+  const inUnit = (lb) => (lb === null ? null : `${shownWeight(lb, unitOfBody())} ${unitOfBody()}`);
+  const shownMeasure = (m) => ({ ...m, ...Object.fromEntries(['start', 'now', 'target'].map((k) => [k, m[k] == null ? m[k] : shownWeight(m[k], unitOfBody())])) });
+  // The weight below which a target counts as underweight (BMI 18.5), when the height is known.
+  const lowest = () => { const h = ctx.kv('nutrition')?.heightIn; return h >= 48 ? (18.5 * h * h) / 703 : null; };
+
   function weightLines(w, targetDate) {
     if (!w || w.now === null) return '';
     const text = {
@@ -41,12 +46,12 @@ export default function setup(ctx) {
       wrong: 'Your weight is moving the other way right now.',
       nodata: 'Not enough data yet to guess a date.',
     }[w.status];
-    return `<p>${text}</p>${w.tooFast ? `<p class="why">Getting to ${esc(w.target)} lb by ${date(targetDate)} means losing more than 1% of your weight each week. That is hard to keep up. About ${w.tooFast.suggest} lb by then is more realistic.</p>` : ''}
+    return `<p>${text}</p>${lowest() && w.target < lowest() ? `<p class="why">This target is in the underweight range for your height (under about ${inUnit(lowest())}). Please talk to a doctor before aiming that low.</p>` : ''}${w.tooFast ? `<p class="why">Getting to ${inUnit(w.target)} by ${date(targetDate)} means losing more than 1% of your weight each week. That is hard to keep up. About ${inUnit(w.tooFast.suggest)} by then is more realistic.</p>` : ''}
       ${w.fastTrend ? '<p class="why">You are losing more than 1% a week. Please slow down and eat enough.</p>' : ''}`;
   }
 
   function goalBlocks(p, g) {
-    return `${p.weight ? measureBlock('Weight', 'lb', p.weight) + weightLines(p.weight, g.targetDate) : ''}${p.waist ? measureBlock('Waist', 'in', p.waist) : ''}`;
+    return `${p.weight ? measureBlock('Weight', unitOfBody(), shownMeasure(p.weight)) + weightLines(p.weight, g.targetDate) : ''}${p.waist ? measureBlock('Waist', 'in', p.waist) : ''}`;
   }
 
   const countdown = (g, days) => (days > 0 ? `<p><span class="num" style="font-size:40px">${days}</span> ${days === 1 ? 'day' : 'days'} to go</p>`
@@ -58,8 +63,8 @@ export default function setup(ctx) {
     return `<form id="goals-form" onsubmit="return false" style="display:grid;gap:10px">
       <label>What is the goal for?<input type="text" name="reason" maxlength="60" value="${v('reason')}" ${FIELD}></label>
       <label class="f"><span>Goal date</span><input type="date" name="targetDate" min="${addDays(todayIso(), 1)}" value="${v('targetDate')}"></label>
-      <label class="f"><span>Target weight (lb)</span><input type="number" name="targetWeight" inputmode="decimal" step="any" value="${v('targetWeight')}"></label>
-      <label class="f"><span>Target waist (in)</span><input type="number" name="targetWaist" inputmode="decimal" step="any" value="${v('targetWaist')}"></label>
+      <label class="f"><span>Target weight (${unitOfBody()})</span><input type="text" name="targetWeight" inputmode="decimal" step="any" value="${g?.targetWeight ? shownWeight(g.targetWeight, unitOfBody()) : ''}"></label>
+      <label class="f"><span>Target waist (in)</span><input type="text" name="targetWaist" inputmode="decimal" step="any" value="${v('targetWaist')}"></label>
       <p class="s">Fill in what you want. You can leave the rest empty.</p>
       <p class="why" id="goals-error" role="alert"></p>
       <button class="go" data-do="goals.save">Save goal</button></form>`;
@@ -122,7 +127,7 @@ export default function setup(ctx) {
     return `<h2>${d.id ? 'Change goal' : 'Add a goal'}</h2>
       ${d.id ? `<p><b>${esc(goalName(d))}</b></p>` : `<label class="f"><span>Goal</span><select data-change="goals.kind" aria-label="Goal" style="max-width:220px">${Object.entries(GOAL_KINDS).map(([k, v]) => `<option value="${k}" ${k === d.kind ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
       ${kind.exercise ? `<label class="f"><span>Exercise</span><select data-change="goals.exercise" aria-label="Exercise" style="max-width:220px">${moves.map((e) => `<option value="${e.id}" ${e.id === d.exId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>` : ''}`}
-      <label class="f"><span>Target (${esc(unitFor(d))})</span><input id="goals-target" type="number" inputmode="decimal" step="any" value="${esc(d.target)}"></label>
+      <label class="f"><span>Target (${esc(unitFor(d))})</span><input id="goals-target" type="text" inputmode="decimal" step="any" value="${esc(d.target)}"></label>
       <label class="f"><span>Date (optional)</span><input id="goals-date" type="date" min="${addDays(todayIso(), 1)}" value="${esc(d.targetDate)}"></label>
       ${d.kind === 'weight' || d.kind === 'waist' ? '<p class="s">Your main goal is the one the app uses for workouts and calories.</p>' : ''}
       <p class="why" id="goals-item-error" role="alert"></p><button class="go" data-do="goals.add">Save</button>`;
@@ -180,8 +185,8 @@ export default function setup(ctx) {
   function summaryLines(s) {
     return `${line('Workouts', `${s.workouts} of ${s.planned} planned`)}${line('Sets', s.sets || null)}
       ${line('Cardio', s.cardio ? `${s.cardio} min` : null)}
-      ${line('Average weight', s.weight === null ? null : `${num(s.weight, 1)} lb`)}
-      ${line('Weight change', s.weightChange === null ? null : `${signed(s.weightChange, 1)} lb`)}
+      ${line('Average weight', s.weight === null ? null : inUnit(s.weight))}
+      ${line('Weight change', s.weightChange === null ? null : `${s.weightChange > 0 ? '+' : ''}${inUnit(s.weightChange)}`)}
       ${line('Average calories', s.kcal === null ? null : num(s.kcal))}
       ${line('Average protein', s.protein === null ? null : `${num(s.protein)} g`)}
       ${line('Sleep (1 to 5)', num(s.sleep, 1))}${line('Feel (1 to 5)', num(s.feel, 1))}
@@ -303,7 +308,7 @@ export default function setup(ctx) {
     return `${backHeader(`${REPORT_KINDS[p.kind]} report`)}<div class="in" style="padding-top:8px">${chips}${dates}
       <div class="r">${arrow(-1, p.kind !== 'all')}<h2 id="report-period" style="margin:0;text-align:center">${esc(periodName(p))}</h2>${arrow(1, next && next.start <= today)}</div>
       ${built.soFar && p.kind !== 'all' ? '<p class="s">This period is not over yet, so totals are not complete.</p>' : ''}
-      ${p.kind === 'all' ? '' : '<p class="s">Small numbers are the change from the period before.</p>'}
+      ${p.kind === 'all' ? '' : `<p class="s">Small numbers are the change from the ${built.soFar ? 'same days of the ' : ''}period before.</p>`}
       ${changed ? '<p class="why" id="report-changed">Your logs changed after this report was first saved. These are the new numbers.</p>' : ''}
       ${built.empty ? '<div class="c"><p class="s">Not enough data yet. Nothing was logged in this period.</p></div>' : `${sectionCards(built)}${p.kind === 'month' ? monthExtras(p, today) : ''}
       <button class="go" data-do="report.export">${icon('download', 20)} Save as a text file</button>`}
@@ -383,7 +388,12 @@ export default function setup(ctx) {
       const old = goals();
       if (!next.targetDate && !next.targetWeight && !next.targetWaist) return error('Add a date, a weight or a waist size first.');
       if (next.targetDate && next.targetDate <= todayIso() && next.targetDate !== old?.targetDate) return error('Pick a date after today.');
-      if (next.targetWeight !== null && !(next.targetWeight >= 50 && next.targetWeight <= 700)) return error('Enter a weight from 50 to 700 lb.');
+      if (next.targetWeight !== null) {
+        const u = unitOfBody();
+        // The same number on screen keeps the exact saved target.
+        next.targetWeight = old?.targetWeight && String(next.targetWeight) === shownWeight(old.targetWeight, u) ? old.targetWeight : toLb(next.targetWeight, u);
+        if (!(next.targetWeight >= 50 && next.targetWeight <= 700)) return error(`Enter a weight from ${u === 'kg' ? '23 to 317 kg' : '50 to 700 lb'}.`);
+      }
       if (next.targetWaist !== null && !(next.targetWaist >= 15 && next.targetWaist <= 100)) return error('Enter a waist from 15 to 100 inches.');
       // Progress restarts only when a target number changes.
       const same = old && old.targetWeight === next.targetWeight && old.targetWaist === next.targetWaist;

@@ -84,8 +84,10 @@ export function proposeChanges({ profile, today, weekIndex, previousPlan, adapt,
 
   const focus = plannedFocus(profile, weekIndex);
   const now = previousPlan.focus || 'base';
-  if (weekIndex >= 4 && blockOf(weekIndex) > blockOf(previousPlan.weekIndex) && focus !== now && !adapt.deload) {
-    add('focus', 'block', { to: focus, what: `Start a ${FOCUS[focus].name.toLowerCase()} block for 4 weeks`, why: `${FOCUS[focus].text}${profile.objective ? ` It fits your goal: ${OBJECTIVES[profile.objective].toLowerCase()}.` : ''}`, evidence: [`${plural(blockOf(weekIndex) * 4, 'week')} since you started`, ...proof], expect: 'A new training stimulus without changing everything at once.', review: 'Checked at the end of the 4 weeks.' });
+  // Offered once a block: in its first week, or the week after when that one had to be lighter.
+  const asked = log.some((c) => c.key === 'focus' && c.weekIndex < weekIndex && blockOf(c.weekIndex) === blockOf(weekIndex));
+  if (weekIndex >= 4 && weekIndex % 4 < 3 && !asked && focus !== now && !adapt.deload) {
+    add('focus', 'block', { to: focus, what: `Start a ${FOCUS[focus].name.toLowerCase()} block for ${weekIndex % 4 ? `the next ${4 - (weekIndex % 4)}` : 4} weeks`, why: `${FOCUS[focus].text}${profile.objective ? ` It fits your goal: ${OBJECTIVES[profile.objective].toLowerCase()}.` : ''}`, evidence: [`${plural(blockOf(weekIndex) * 4, 'week')} since you started`, ...proof], expect: 'A new training stimulus without changing everything at once.', review: 'Checked at the end of the block.' });
   }
 
   // One lift at a time: discomfort first, then lifts that stopped moving or ran out of weight.

@@ -44,7 +44,7 @@ export default function setup(ctx) {
       : `<button class="go" data-do="weight.save">${draft.ask === 'big' ? 'Tap again to save' : 'Save'}</button>`;
     return `<h2>${draft.id ? 'Edit weigh-in' : 'Log weight'}</h2>
       ${segmented('weight.unit', [['lb', 'lb'], ['kg', 'kg']], u, 'Unit')}
-      <div class="stepper">${step(-1, 'Less', 'minus')}<label>Weight (${u})<input id="weight-value" type="number" inputmode="decimal" step="any" autocomplete="off" placeholder="–" value="${esc(draft.text)}"></label>${step(1, 'More', 'plus')}</div>
+      <div class="stepper">${step(-1, 'Less', 'minus')}<label>Weight (${u})<input id="weight-value" type="text" inputmode="decimal" step="any" autocomplete="off" placeholder="–" value="${esc(draft.text)}"></label>${step(1, 'More', 'plus')}</div>
       <p class="s" style="text-align:center">${last ? `Last: ${amount(last.lb)} on ${esc(day(last.date))}` : 'Your first weigh-in'}</p>
       <label class="f"><span>Date</span><input id="weight-date" type="date" max="${todayIso()}" value="${esc(draft.date)}"></label>
       <label class="f"><span>Time</span><input id="weight-time" type="time" value="${esc(draft.time)}"></label>
@@ -269,7 +269,7 @@ export default function setup(ctx) {
 
   function measureForm(date) {
     const row = bodyRow(date);
-    const box = ([key, label, u]) => `<label class="f"><span>${label} (${u === '%' ? '%, estimate' : u})</span><input id="body-${key}" type="number" inputmode="decimal" step="any" style="width:128px" placeholder="${esc(savedText(row, key))}"></label>`;
+    const box = ([key, label, u]) => `<label class="f"><span>${label} (${u === '%' ? '%, estimate' : u})</span><input id="body-${key}" type="text" inputmode="decimal" step="any" style="width:128px" placeholder="${esc(savedText(row, key))}"></label>`;
     return `<div class="c" id="body-form"><h3>Add or edit a day</h3>
       <label class="f"><span>Date</span><input id="body-date" type="date" max="${todayIso()}" value="${esc(date)}" data-change="body.date"></label>
       ${MEASURES.map(box).join('')}

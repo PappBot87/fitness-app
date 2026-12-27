@@ -128,7 +128,7 @@ export default function setup(ctx) {
     const row = rows.find((c) => c.id === editing);
     const u = unit();
     const options = (list, sel) => Object.entries(list).map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join('');
-    const num = (id, label, value, extra) => `<label class="f"><span>${label}</span><input type="number" inputmode="decimal" id="training-${id}" value="${ctx.esc(value ?? '')}" ${extra}></label>`;
+    const num = (id, label, value, extra) => `<label class="f"><span>${label}</span><input type="text" inputmode="decimal" id="training-${id}" value="${ctx.esc(value ?? '')}" ${extra}></label>`;
     const list = rows.slice(0, 5).map((c) => `<div class="set training-entry"><p><b>${KINDS[c.kind] || KINDS.other}</b> <span class="s">${ctx.esc(ctx.prettyDate(c.date))}</span></p><p class="s">${facts(c, u)}</p>${history(rows, c, u)}
         <div class="chips"><button data-do="training.cardioEdit:${ctx.esc(c.id)}">Edit</button><button data-do="training.cardioDelete:${ctx.esc(c.id)}">${armed === c.id ? 'Tap again to delete' : 'Delete'}</button></div></div>`).join('');
     return `<div class="c" id="training-cardio"><h3>Cardio</h3>

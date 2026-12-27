@@ -72,8 +72,8 @@ export default function setup(ctx) {
       <defs><linearGradient id="meals-arc" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="266" y2="0"><stop offset="0" stop-color="#8b30f7"/><stop offset=".55" stop-color="#c052fb"/><stop offset="1" stop-color="#f27cee"/></linearGradient></defs>
       <path d="${arc}" fill="none" stroke="#2c2a36" stroke-width="20" stroke-linecap="round"/>
       ${share > 0 ? `<path d="${arc}" fill="none" stroke="url(#meals-arc)" stroke-width="20" stroke-linecap="round" pathLength="100" stroke-dasharray="${(share * 100).toFixed(1)} 200"/>` : ''}</svg>
-      <div class="mid" style="inset:52px 0 auto"><b class="num" style="display:block;font-size:3.5rem;line-height:1.05">${big}</b><span style="display:block;font-size:1.3rem">${word}</span>
-      <span class="tn" style="display:block;margin-top:12px;font-size:1.06rem">${goal === null ? 'No target yet' : `${eaten} / ${num(goal)} kcal`}</span></div></div>`;
+      <div class="mid" style="inset:52px 0 auto"><b class="num" style="display:block;font-size:min(3.5rem,15vw);line-height:1.05">${big}</b><span style="display:block;font-size:min(1.3rem,5.6vw)">${word}</span>
+      <span class="tn" style="display:block;margin-top:12px;font-size:min(1.06rem,4.6vw)">${goal === null ? 'No target yet' : `${eaten} / ${num(goal)} kcal`}</span></div></div>`;
   }
 
   function macros(sum, t) {
@@ -168,13 +168,13 @@ export default function setup(ctx) {
   function sheetHtml() {
     const old = ctx.S.food.find((f) => f.id === draft.editing);
     const fav = draft.name.trim() && favourites().some(sameName(draft.name));
-    const field = ([k, label]) => `<label class="s">${label}<input id="meals-${k}" class="wide" type="number" inputmode="decimal" min="0" step="any" data-draft="${k}" value="${esc(draft[k])}"></label>`;
+    const field = ([k, label]) => `<label class="s">${label}<input id="meals-${k}" class="wide" type="text" inputmode="decimal" min="0" step="any" data-draft="${k}" value="${esc(draft[k])}"></label>`;
     return `<div id="meals-sheet" style="display:grid;gap:12px">
       <div class="r"><h3>${draft.editing ? 'Edit food' : 'Add food'}${draftDate() === today() ? '' : ` for ${esc(ctx.prettyDate(draftDate()))}`}</h3><button class="icon" data-do="sheet.close" aria-label="Close">${icon('x', 24)}</button></div>
       ${photoBlock()}${estimateRow()}${scanBlock()}
       <label class="s">Name<input id="meals-name" class="wide" type="text" maxlength="80" autocomplete="off" data-draft="name" value="${esc(draft.name)}"></label>
       <div class="chips" role="group" aria-label="Meal">${MEALS.map(([id, label]) => `<button data-do="meals.type:${id}" class="${draft.meal === id ? 'on' : ''}" aria-pressed="${draft.meal === id}">${label}</button>`).join('')}</div>
-      <div class="r"><span>Servings</span><span class="r"><button data-do="meals.step:-0.5" aria-label="Fewer servings">${icon('minus', 20)}</button><input id="meals-servings" type="number" inputmode="decimal" min="0.25" max="20" step="any" aria-label="Servings" data-draft="servings" value="${esc(draft.servings)}" style="width:72px;text-align:center"><button data-do="meals.step:0.5" aria-label="More servings">${icon('plus', 20)}</button></span></div>
+      <div class="r"><span>Servings</span><span class="r"><button data-do="meals.step:-0.5" aria-label="Fewer servings">${icon('minus', 20)}</button><input id="meals-servings" type="text" inputmode="decimal" min="0.25" max="20" step="any" aria-label="Servings" data-draft="servings" value="${esc(draft.servings)}" style="width:72px;text-align:center"><button data-do="meals.step:0.5" aria-label="More servings">${icon('plus', 20)}</button></span></div>
       <div id="meals-suggest">${suggestHtml()}</div>
       <p class="s">Numbers for one serving. Leave a box empty if you do not know it.</p>
       <div class="steps">${FIELDS.map(field).join('')}</div>
@@ -319,7 +319,7 @@ export default function setup(ctx) {
     const n = settings();
     const t = target();
     const select = (name, label, list, value, blank) => `<label class="f"><span>${label}</span><select name="${name}" style="max-width:65%">${blank ? '<option value="">Choose</option>' : ''}${list.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
-    const field = (name, label, value, hint = '') => `<label class="f"><span>${label}</span><input type="number" name="${name}" inputmode="numeric" min="0" value="${esc(value || '')}" placeholder="${hint}"></label>`;
+    const field = (name, label, value, hint = '') => `<label class="f"><span>${label}</span><input type="text" name="${name}" inputmode="numeric" min="0" value="${esc(value || '')}" placeholder="${hint}"></label>`;
     const summary = t.missing.length
       ? `<p class="why">To set targets, add: ${t.missing.join(', ')}.</p>${t.missing.includes('a weigh-in') ? '<button data-do="go:progress">Log your weight</button>' : ''}`
       : `<p><b>${num(t.kcal)} calories</b> and <b>${num(t.protein)} g protein</b> a day.</p>
@@ -422,7 +422,7 @@ export default function setup(ctx) {
     let extra = '';
     if (row.shake) {
       const fav = shakeFavourite();
-      const field = (id, label) => `<label class="s">${label}<input id="meals-shake-${id}" type="number" inputmode="decimal" min="0" style="width:100%"></label>`;
+      const field = (id, label) => `<label class="s">${label}<input id="meals-shake-${id}" type="text" inputmode="decimal" min="0" style="width:100%"></label>`;
       if (entries(today()).some((f) => /shake/i.test(f.name))) extra = '<p class="ok">Your shake is in the food log.</p>';
       else if (fav) extra = `<p class="s">Not in your food log yet.</p><button data-do="meals.shake">Add shake to food log (${num(fav.kcal)} cal)</button>`;
       else extra = `<p class="s">To count the shake, type what is in it. The label will tell you.</p><div class="steps">${field('kcal', 'Calories')}${field('protein', 'Protein (g)')}</div><button data-do="meals.shake">Add shake to food log</button>`;

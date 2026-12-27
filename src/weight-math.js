@@ -177,10 +177,11 @@ export function compare({ days, food = [], sessions = [], sets = [], health = []
   for (const f of food.filter((r) => inside(r) && r.date < today)) {
     totals[f.date] ||= { kcal: 0, protein: 0 };
     totals[f.date].kcal += f.kcal || 0;
-    totals[f.date].protein += f.protein || 0;
+    totals[f.date].protein = f.protein == null || totals[f.date].protein === null ? null : totals[f.date].protein + f.protein; // unknown, never zero
   }
   const eaten = Object.values(totals);
   const fed = eaten.length >= need;
+  const known = eaten.filter((d) => d.protein !== null);
 
   const done = sessions.filter((s) => s.status === 'done' && inside(s));
   const ids = new Set(done.map((s) => s.id));
@@ -194,7 +195,7 @@ export function compare({ days, food = [], sessions = [], sets = [], health = []
     weighDays: weighed.length,
     foodDays: eaten.length,
     kcal: fed ? mean(eaten.map((d) => d.kcal)) : null,
-    protein: fed && proteinTarget ? { hit: eaten.filter((d) => d.protein >= proteinTarget).length, of: eaten.length } : null,
+    protein: fed && proteinTarget && known.length ? { hit: known.filter((d) => d.protein >= proteinTarget).length, of: known.length } : null,
     workouts: done.length,
     volume: done.length >= 2 && lifted > 0 ? lifted : null,
     sleepHours: watch.length >= need ? mean(watch) : null,

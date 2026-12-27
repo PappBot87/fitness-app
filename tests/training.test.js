@@ -111,7 +111,8 @@ test('plenty of cardio holds the walk, and time off eases back in', () => {
 });
 
 test('the week generator applies the result within safe limits', () => {
-  const build = (adapt, prev = previous) => generateWeek({ profile, weekIndex: 6, previousPlan: prev, adapt });
+  const long = { ...profile, minutes: 120 }; // no trimming to fit the time
+  const build = (adapt, prev = previous) => generateWeek({ profile: long, weekIndex: 6, previousPlan: prev, adapt });
   const up = build({ setsDelta: 1, walkDelta: 9 });
   assert.deepEqual([up.mainSets, up.walkMinutes, up.days[0].exercises[0].sets], [4, 14, 4]);
   assert.equal(build({ setsDelta: 5, walkDelta: 2 }, { ...previous, baseSets: 4, walkMinutes: 24 }).walkMinutes, 25);
@@ -119,7 +120,7 @@ test('the week generator applies the result within safe limits', () => {
   assert.equal(build({ setsDelta: -3, walkDelta: 0 }).mainSets, 2);
   const light = build({ setsDelta: 0, walkDelta: 0, rirBump: 1, deload: true });
   assert.deepEqual([light.mainSets, light.baseSets, light.days[0].exercises[0].rir], [2, 3, '3 to 4']);
-  assert.equal(generateWeek({ profile, weekIndex: 7, previousPlan: light, adapt: { setsDelta: 0, walkDelta: 0 } }).mainSets, 3);
+  assert.equal(generateWeek({ profile: long, weekIndex: 7, previousPlan: light, adapt: { setsDelta: 0, walkDelta: 0 } }).mainSets, 3);
   // A row saved before this had no adapt or baseSets.
   assert.equal(build({ setsDelta: 0, walkDelta: 0 }, { id: 'week-5', weekIndex: 5, mainSets: 3, walkMinutes: 10, days: [] }).mainSets, 3);
 });

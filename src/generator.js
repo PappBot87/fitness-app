@@ -1,6 +1,7 @@
 // Builds each week's workouts from your settings and what you actually did.
 // Pure functions: same inputs give the same plan, and everything runs on the phone.
 import { byId } from './exercises.js';
+import { estimateMinutes } from './workout-math.js';
 
 export const GENERATOR_VERSION = 1;
 export const DAY_OFFSETS = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 2, 4, 6], 5: [0, 1, 2, 4, 5] };
@@ -114,12 +115,12 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
   const prevMain = previousPlan?.baseSets ?? previousPlan?.mainSets ?? 2;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   // baseSets is the level to come back to after a lighter week.
-  const baseSets = gentle ? 2
+  let baseSets = gentle ? 2
     : adapt ? clamp(prevMain + Math.min(1, adapt.setsDelta), 2, 4)
       : consistent ? Math.max(3, prevMain) : done !== null && done < 0.5 ? 2 : prevMain;
-  const mainSets = adapt?.deload ? Math.max(2, baseSets - 1) : baseSets;
+  let mainSets = adapt?.deload ? Math.max(2, baseSets - 1) : baseSets;
   const prevWalk = previousPlan?.walkMinutes ?? 8;
-  const walkMinutes = weekIndex === 0 ? 8
+  let walkMinutes = weekIndex === 0 ? 8
     : adapt ? clamp(prevWalk + Math.min(2, adapt.walkDelta), 5, 25)
       : consistent ? Math.min(25, prevWalk + 1) : prevWalk;
   const bump = adapt?.rirBump ? 1 : 0;
@@ -127,11 +128,13 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
 
   const style = STYLES[focus] || STYLES.base;
   const startDate = addDays(profile.startDate, weekIndex * 7);
-  const days = DAY_OFFSETS[profile.daysPerWeek].map((offset, dayIndex) => {
+  let smallSets = 2; // sets of the arm and core moves
+  let dropExtra = profile.minutes < 40;
+  const build = () => DAY_OFFSETS[profile.daysPerWeek].map((offset, dayIndex) => {
     const type = dayIndex % 2;
     const exercises = [];
     for (const [slot, pool] of SLOTS) {
-      if (profile.minutes < 40 && slot === 'extra') continue;
+      if (dropExtra && slot === 'extra') continue;
       let id = pick(pool, profile, slot === 'extra' ? block * 2 + type : block + type);
       if (!id) continue;
       // Accepted swaps stay in place until they run out, unless your settings now rule the new move out.
@@ -142,11 +145,11 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
       const range = reps[id] || (main && e.unit === 'lb' && !(slot === 'push' && profile.protect.includes('shoulder')) ? style.reps : [8, 12]);
       exercises.push({
         exId: id,
-        sets: main ? mainSets : 2,
+        sets: main ? mainSets : smallSets,
         repMin: e.unit === 'sec' ? 15 : range[0],
         repMax: e.unit === 'sec' ? 30 : range[1],
         rir: gentle || bump ? '3 to 4' : '2 to 3',
-        rest: main ? style.rest : 60,
+        rest: main && profile.minutes >= 40 ? style.rest : 60,
         ...(reps[id] && { slow: true }),
       });
     }
@@ -170,6 +173,19 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
       ],
     };
   });
+
+  // Fit the longest day into your minutes: small moves first, then the walk, then main sets, then the arm move.
+  let days = build();
+  const tooLong = () => Math.max(...days.map(estimateMinutes)) > profile.minutes + 5;
+  const cuts = [
+    () => smallSets > 1 && (smallSets = 1),
+    () => walkMinutes > 12 && (walkMinutes -= 1),
+    () => mainSets > 2 && (mainSets -= 1),
+    () => walkMinutes > 8 && (walkMinutes -= 1),
+    () => !dropExtra && (dropExtra = true),
+  ];
+  for (let i = 0; tooLong() && i < cuts.length;) { if (cuts[i]()) days = build(); else i++; }
+  if (!adapt?.deload) baseSets = mainSets;
 
   const plan = { id: `week-${weekIndex}`, weekIndex, startDate, mainSets, walkMinutes, generator: GENERATOR_VERSION, days };
   if (focus) plan.focus = focus;

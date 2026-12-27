@@ -1,4 +1,12 @@
 // Pure maths for the workout screen, checked by node --test.
+import { byId } from './exercises.js';
+// Time without any tap that is too long to be training, for example a workout left open overnight. It does not count.
+export const IDLE_LIMIT = 60 * 60000;
+export function idleGap(s, sets, now) {
+  if (s.pausedAt) return 0;
+  const last = Math.max(s.startedAt, s.touchedAt || 0, ...sets.filter((x) => x.sessionId === s.id).map((x) => x.at));
+  return now - last > IDLE_LIMIT ? now - last : 0;
+}
 export const pausedFor = (s, now) => (s.pausedMs || 0) + (s.pausedAt ? now - s.pausedAt : 0);
 // Active time, from timestamps, so locking the phone or closing the app never loses or adds any.
 export const elapsedMs = (s, now) => Math.max(0, (s.finishedAt || now) - s.startedAt - pausedFor(s, s.finishedAt || now));
@@ -9,9 +17,9 @@ export const clockLong = (ms) => {
 };
 export const durationText = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`; };
 
-// Rough length of a planned day, to the nearest 5 minutes. 40 seconds a set, plus rest, warm-up, cardio and cooldown.
+// Rough length of a planned day, to the nearest 5 minutes. 40 seconds a set (each side), plus rest, warm-up, cardio and cooldown.
 export function estimateMinutes(day) {
-  const lifts = day.exercises.reduce((sum, x) => sum + x.sets * (40 + x.rest), 0) / 60;
+  const lifts = day.exercises.reduce((sum, x) => sum + x.sets * (40 * (byId[x.exId]?.perSide ? 2 : 1) + x.rest), 0) / 60;
   const cardio = day.finisher.reduce((sum, x) => sum + (parseInt(x.target, 10) || 0), 0);
   return Math.max(5, Math.round((7 + lifts + cardio + 3) / 5) * 5);
 }

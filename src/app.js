@@ -59,14 +59,38 @@ async function autosave(name = `day-${todayIso()}`) {
     copies = await listCopies();
   } catch (err) { console.warn('No automatic copy', err); }
 }
-async function restore(data) {
-  await autosave('before-import');
+async function restore(data, { rescue = false } = {}) {
+  if (!rescue) await autosave('before-import');
+  const before = await exportData(db, APP_VERSION);
   await importData(db, data);
-  await load();
-  await ensurePlan();
-  show('today');
+  try {
+    await load();
+    await ensurePlan();
+    show('today');
+  } catch (err) {
+    // A file that cannot be shown is taken out again.
+    console.error(err);
+    await db.replaceAll(before.stores);
+    await load();
+    throw new Error('This backup file is damaged. Nothing was changed.');
+  }
   notice = 'Backup restored.';
 }
+// Shown when the saved data cannot be opened, so there is always a way back.
+async function rescueScreen(err) {
+  console.error(err);
+  copies = await listCopies().catch(() => []);
+  $('nav').hidden = true;
+  $('view').innerHTML = `<header class="head">${mark(30)}<span class="word">FitApp</span></header><div class="in"><h1>The app could not start</h1>
+    <p>Do not delete the app. Your data is still on this phone.</p><p class="why" id="rescue-note" role="alert">${esc(err.message)}</p>
+    <button class="go" data-do="rescue.reload">Try again</button>
+    ${db ? `<button data-do="rescue.save">Save everything to a file first</button>
+    ${copies.map((c) => `<button data-do="rescue.copy:${c.name}">Restore ${c.name.startsWith('before') ? 'the copy from before the last import' : `the copy from ${esc(prettyDate(c.name.slice(4, 14)))}`}</button>`).join('')}
+    <label class="btn">Restore from a backup file<input type="file" accept="application/json,.json" data-change="rescue.import" hidden></label>` : '<p class="s">Close the app fully and open it again. If that does not help, restart the phone.</p>'}</div>`;
+}
+const rescue = async (read) => {
+  try { await restore(await read(), { rescue: true }); location.reload(); } catch (err) { console.error(err); $('rescue-note').textContent = 'That copy could not be used. Try another one.'; }
+};
 
 // ---------- plans ----------
 // The week from its rules, its settings and your answers. The same inputs always give the same week.
@@ -133,6 +157,7 @@ export const ctx = {
   currentPlan: () => currentPlan(),
   exercise: (id) => byId[id]?.name || id,
   rebuildPlan: (why) => rebuildPlan(why),
+  ensurePlan: () => ensurePlan(),
   prettyDate: (iso) => prettyDate(iso),
   load,
   render: (top) => render(top),
@@ -242,7 +267,7 @@ function profileForm() {
     <label class="f"><span>Minutes per workout</span><select name="minutes">${opts([30, 40, 50, 60], p.minutes)}</select></label>
     <label class="f"><span>First workout date</span><input type="date" name="startDate" value="${esc(start)}" ${p.startDate ? 'disabled' : ''}></label>
     <h3>Equipment</h3>${[['dumbbells', 'Dumbbells'], ['bench', 'Bench'], ['incline', 'Bench inclines'], ['treadmill', 'Treadmill']].map(([v, l]) => check('equipment', v, l, p.equipment.includes(v))).join('')}
-    <label class="f"><span>Heaviest dumbbell (lb)</span><input type="number" name="maxWeight" inputmode="numeric" min="5" max="200" value="${esc(p.maxWeight)}"></label>
+    <label class="f"><span>Heaviest dumbbell (lb)</span><input type="text" name="maxWeight" inputmode="numeric" min="5" max="200" value="${esc(p.maxWeight)}"></label>
     <label class="f"><span>Smallest weight jump (lb)</span><select name="step">${opts([2.5, 5, 10], p.step)}</select></label>
     ${check('restWalks', 'yes', 'Easy walks on 2 rest days (from week 2)', p.restWalks !== false)}
     <h3>Go easy on</h3>${['shoulder', 'knee', 'lower back'].map((v) => check('protect', v, v[0].toUpperCase() + v.slice(1), p.protect.includes(v))).join('')}
@@ -254,20 +279,39 @@ let shownDay = '';
 const TABS = [['today', 'Today', 'house'], ['train', 'Train', 'dumbbell'], ['food', 'Food', 'utensils'], ['progress', 'Progress', 'chart-no-axes-column'], ['health', 'Health', 'heart']];
 const PARENT = { workout: 'train', library: 'train', settings: '' };
 const scrolls = {}; // where each screen was left
+// Every render replaces the page, so keyboard and screen-reader focus is put back on the same control, the next one like it, or the title.
+function focusKeeper(top) {
+  const el = document.activeElement;
+  if (!el || el === document.body || !el.closest('#view,#nav') || el.matches('input:not([type=checkbox]),textarea')) return () => {};
+  const spec = el.dataset.do || el.dataset.change;
+  const kind = el.dataset.do ? 'do' : 'change';
+  const inNav = Boolean(el.closest('#nav'));
+  return () => {
+    const all = spec ? [...document.querySelectorAll(`#view [data-${kind}],#nav [data-${kind}]`)] : [];
+    const same = all.find((x) => x.dataset[kind] === spec) || (!top && all.find((x) => x.dataset[kind].split(':')[0] === spec.split(':')[0])) || (!top && document.querySelector('.dock button'));
+    const to = top && !inNav ? document.querySelector('#view h1') : same || document.querySelector('#view h1');
+    if (to?.tagName === 'H1') to.tabIndex = -1;
+    to?.focus({ preventScroll: true });
+  };
+}
 function render(top = false) {
   shownDay = todayIso();
   const open = new Set([...$('view').querySelectorAll('details[open]')].map((d) => d.dataset.key));
   const ready = Boolean(profile().startDate);
   const name = ready ? view : 'setup';
   const y = scrollY;
+  const refocus = focusKeeper(top);
   let html = views[name]?.();
   if (html == null) { view = 'today'; html = views[ready ? 'today' : 'setup'](); }
-  $('view').innerHTML = (notice ? `<div class="in"><p class="health toast" role="status">${esc(notice)}</p></div>` : '') + html;
+  $('view').innerHTML = html;
+  // One lasting status line, so screen readers announce it once and nothing else on the page.
+  $('status').innerHTML = notice ? `<div class="in"><p class="health toast">${esc(notice)}</p></div>` : '';
   $('view').querySelectorAll('details').forEach((d) => { if (open.has(d.dataset.key)) d.open = true; });
   $('nav').hidden = !ready;
   const tab = PARENT[view] ?? (view === 'demo' ? (active() ? 'train' : tabBefore) : TABS.some(([v]) => v === view) ? view : tabBefore);
   if (TABS.some(([v]) => v === view)) tabBefore = view;
   $('nav').innerHTML = TABS.map(([v, l, i]) => `<button data-do="tab:${v}" class="${v === tab ? 'on' : ''}" ${v === tab ? 'aria-current="page"' : ''}>${icon(i === 'house' && v === tab ? 'house-on' : i, 25)}<span>${l}</span></button>`).join('');
+  refocus();
   scrollTo(0, top ? 0 : y);
   redrawSheet();
   tick();
@@ -338,8 +382,14 @@ function release() { wakeLock?.release(); wakeLock = null; }
 
 // ---------- actions ----------
 async function putSession(changes) {
-  await db.put('sessions', { ...active(), ...changes });
+  await db.put('sessions', { ...active(), touchedAt: Date.now(), ...changes });
   await load();
+}
+
+async function saveFile() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(await exportData(db, APP_VERSION))], { type: 'application/json' }));
+  Object.assign(document.createElement('a'), { href: url, download: `fitness-backup-${todayIso()}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 const actions = {
@@ -409,11 +459,7 @@ const actions = {
     tick();
   },
   async export() {
-    const data = await exportData(db, APP_VERSION);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-    const link = Object.assign(document.createElement('a'), { href: url, download: `fitness-backup-${todayIso()}.json` });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    await saveFile();
     await ctx.setKv('lastBackup', todayIso());
     notice = 'Backup saved to your Downloads folder.';
     render(true);
@@ -441,6 +487,9 @@ const actions = {
     notice = 'Spreadsheet saved to your Downloads folder.';
     render(true);
   },
+  'rescue.reload': () => location.reload(),
+  'rescue.copy': (name) => rescue(() => readCopy(name)),
+  async 'rescue.save'() { await saveFile(); $('rescue-note').textContent = 'Saved to your Downloads folder.'; },
   update() { if (!active()) waitingWorker?.postMessage('activate'); },
 };
 
@@ -452,6 +501,7 @@ const changes = {
     await db.put('kv', { key: `weight:${exId}`, value: { weight: value, at: Date.now() } });
     await load();
   },
+  'rescue.import': (_, input) => input.files[0] && rescue(async () => JSON.parse(await input.files[0].text())),
   async import(_, input) {
     const file = input.files[0];
     if (!file) return;
@@ -477,6 +527,13 @@ document.addEventListener('click', (e) => {
   const [name, ...args] = el.dataset.do.split(':');
   run(() => actions[name](...args));
 });
+// Number boxes accept a comma or a point, and nothing else but digits.
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.matches?.('input[inputmode=decimal],input[inputmode=numeric]') || el.type !== 'text') return;
+  const clean = el.value.replaceAll(',', '.').replace(/[^\d.]/g, '').replace(/(\..*?)\./g, '$1');
+  if (clean !== el.value) el.value = clean;
+}, true);
 document.addEventListener('change', (e) => {
   const spec = e.target.dataset?.change;
   if (!spec) return;
@@ -530,4 +587,4 @@ async function main() {
   const spotify = await finishSignIn();
   if (spotify) { notice = spotify; render(true); }
 }
-main().catch((err) => { $('view').textContent = `The app could not start: ${err.message}`; });
+main().catch(rescueScreen);
