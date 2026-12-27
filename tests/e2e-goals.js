@@ -119,8 +119,9 @@ try {
   await page.locator('#report-period').getByText(/March 2031/).waitFor();
   await page.getByText('This period is not over yet').waitFor();
   await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await page.locator('#report-period').getByText(/Mar 24/).waitFor();
   await page.getByRole('button', { name: 'Previous period' }).click();
-  await page.getByRole('button', { name: 'Previous period' }).click();
+  await page.locator('#report-period').getByText(/Mar 17/).waitFor();
   await page.locator('#report-changed').waitFor();
   await page.getByText('First saved version').waitFor();
   for (const [chip, title] of [['Quarter', 'Quarterly report'], ['6 months', 'Six months report'], ['Year', 'Annual report'], ['All', 'All time report'], ['Month', 'Monthly report']]) {

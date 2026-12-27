@@ -292,9 +292,9 @@ export default function setup(ctx) {
   ctx.addView('report', () => {
     const p = report || current('month');
     const today = todayIso();
-    const chips = `<div class="chips" role="group" aria-label="Report length">${Object.entries(REPORT_KINDS).map(([k]) => {
+    const chips = `<div class="seg wrap" role="group" aria-label="Report length">${Object.entries(REPORT_KINDS).map(([k]) => {
       const label = { week: 'Week', month: 'Month', quarter: 'Quarter', half: '6 months', year: 'Year', all: 'All', custom: 'Custom' }[k];
-      return `<button class="${p.kind === k ? 'on' : ''}" aria-pressed="${p.kind === k}" style="flex:1 0 22%" data-do="report.open:${k}">${label}</button>`;
+      return `<button class="${p.kind === k ? 'on' : ''}" aria-pressed="${p.kind === k}" data-do="report.open:${k}">${label}</button>`;
     }).join('')}</div>`;
     const dates = p.kind === 'custom' ? `<div class="c"><label class="f"><span>From</span><input id="report-from" type="date" max="${today}" value="${esc(custom.from)}"></label>
       <label class="f"><span>To</span><input id="report-to" type="date" max="${today}" value="${esc(custom.to)}"></label><p class="why" id="report-error" role="alert"></p><button data-do="report.custom">Show these dates</button></div>` : '';

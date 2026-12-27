@@ -78,6 +78,32 @@ const checks = {
     const to = from === 'flat-press' ? 'incline-press' : 'flat-press';
     for (const step of [`training.swap:${from}:${to}`, 'training.place:gym', 'training.place:home']) { await act(page, step); await page.waitForTimeout(250); }
     assert.ok((await day()).includes(to) && !(await day()).includes(from));
+    // The same for a swap made at the gym.
+    await act(page, 'training.place:gym'); await page.waitForTimeout(250);
+    const machine = (await day()).find((id) => /leg-press|chest-press|pulldown|cable/.test(id));
+    assert.ok(machine);
+    for (const step of [`training.swap:${machine}:hammer-curl`, 'training.place:home', 'training.place:gym']) { await act(page, step); await page.waitForTimeout(250); }
+    assert.ok(!(await day()).includes(machine));
+    assert.deepEqual(errors, []);
+    await app.close();
+  },
+  async 'a painful move stays out after a settings change'() {
+    const data = sample({ days: 30 });
+    const exId = 'one-arm-row';
+    const with_ = data.sessions.filter((s) => s.status === 'done' && data.sets.some((x) => x.sessionId === s.id && x.exId === exId)).sort((a, b) => b.startedAt - a.startedAt).slice(0, 3);
+    for (const s of with_) s.pain = { [exId]: { level: 2 } };
+    const last = Math.max(...data.plans.map((p) => p.weekIndex));
+    data.plans = data.plans.filter((p) => p.weekIndex < last);
+    data.sessions = data.sessions.filter((s) => s.planId !== `week-${last}`);
+    const { app, page, errors } = await open(data);
+    const state = async () => ({ change: (await rows(page, 'changes')).find((c) => c.id === `week-${last}|swap:${exId}`)?.status, planned: (await rows(page, 'plans')).find((p) => p.weekIndex === last).days.some((d) => d.exercises.some((x) => x.exId === exId)) });
+    assert.deepEqual(await state(), { change: 'accepted', planned: false });
+    await act(page, 'go:settings');
+    await page.locator('select[name="minutes"]').selectOption('40');
+    await act(page, 'saveProfile');
+    await page.waitForTimeout(700);
+    assert.equal((await rows(page, 'plans')).find((p) => p.weekIndex === last).settings.minutes, 40);
+    assert.deepEqual(await state(), { change: 'accepted', planned: false });
     assert.deepEqual(errors, []);
     await app.close();
   },

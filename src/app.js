@@ -119,8 +119,10 @@ async function ensurePlan() {
       food: S.food, cardio: S.cardio, daily: S.daily, health: S.health, nutrition: kv('nutrition'), goals: kv('goals'),
     });
     const id = `week-${index}`;
-    const full = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions, adapt, ...planOptions({ log: S.changes, mine: [], previousPlan, weekIndex: index }) });
-    const wanted = proposeChanges({ profile: p, today: todayIso(), weekIndex: index, previousPlan, adapt, plan: full, data: S, log: S.changes });
+    // The rules look at the week before this week's own changes, so a rebuild proposes them again and keeps your answers.
+    const earlier = S.changes.filter((c) => c.planId !== id);
+    const full = generateWeek({ profile: p, weekIndex: index, previousPlan, sessions: S.sessions, adapt, ...planOptions({ log: earlier, mine: [], previousPlan, weekIndex: index }) });
+    const wanted = proposeChanges({ profile: p, today: todayIso(), weekIndex: index, previousPlan, adapt, plan: full, data: S, log: earlier });
     // Answers already given for this week stay when the week is rebuilt after a settings change.
     const old = S.changes.filter((c) => c.planId === id);
     for (const c of old) if (!wanted.some((w) => w.key === c.key)) await db.del('changes', c.id);

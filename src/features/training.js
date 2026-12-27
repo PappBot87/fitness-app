@@ -84,7 +84,7 @@ export default function setup(ctx) {
     const plan = ctx.currentPlan();
     if (!plan?.adapt?.reasons?.length) return '';
     const f = plan.fit || {};
-    const cut = [f.sets && 'fewer main sets', f.walk && 'a shorter walk', f.extra && 'no arm or step move', f.small && '1 set of the arm and core moves'].filter(Boolean);
+    const cut = [f.sets && 'fewer main sets', f.walk && 'a shorter walk', f.extra && 'no arm or step move', f.small && '1 set of each small move'].filter(Boolean);
     const reasons = cut.length ? [...plan.adapt.reasons, `To fit about ${f.minutes} minutes: ${cut.join(', ')}. More minutes in Settings give more.`] : plan.adapt.reasons;
     return `<div class="c"><h3>Why this week looks like this</h3><p class="s">Main lifts: ${plan.mainSets} sets. Treadmill: ${plan.walkMinutes} min.${plan.adapt.range ? ` Walking heart rate: about ${plan.adapt.range.join(' to ')}. Slow down if you cannot talk.` : ''}</p><ul class="s">${reasons.map((t) => `<li>${ctx.esc(t)}</li>`).join('')}</ul></div>`;
   });
@@ -196,7 +196,9 @@ export default function setup(ctx) {
       const keep = a.day.exercises.map((x) => x.exId).filter((id) => ctx.S.sets.some((s) => s.sessionId === a.id && s.exId === id));
       // Moves you swapped yourself stay swapped, for example away from one that hurt.
       const planned = (a.swaps || []).reduce((d, [from, to]) => (byId[to].machine ? d : swapExercise(d, from, to)), plan?.days[a.dayIndex] ?? a.day);
-      const day = placeDay(a.day, planned, place, ctx.profile(), { block: Math.floor((plan?.weekIndex ?? 0) / 4), type: a.dayIndex % 2 }, keep);
+      const placed = placeDay(a.day, planned, place, ctx.profile(), { block: Math.floor((plan?.weekIndex ?? 0) / 4), type: a.dayIndex % 2 }, keep);
+      // Swaps of gym machines only fit at the gym.
+      const day = (a.swaps || []).reduce((d, [from, to]) => (keep.includes(from) || d.exercises.some((x) => x.exId === to) || (place !== 'gym' && byId[to].machine) ? d : swapExercise(d, from, to)), placed);
       await updateSession({ place, day });
       // Keep any saved treadmill minutes in step with the new walk or march.
       for (let n = 0; n < day.finisher.length; n++) if (ctx.active().checks[`fin-${n}`]) await syncFinisher(ctx, ctx.active(), `fin-${n}`);

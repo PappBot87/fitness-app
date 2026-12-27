@@ -44,6 +44,7 @@ button.on{background:var(--violet);border-color:var(--violet);color:var(--on-vio
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:44px;flex:1;padding:0 8px;font-size:min(.94rem,4.4vw)}
 .seg{display:flex;border:1px solid var(--border2);border-radius:var(--r-m);overflow:hidden}
 .seg button{flex:1;border:0;background:none;border-radius:11px;min-height:44px;padding:0 4px;font-size:min(.94rem,4.4vw);font-weight:500}
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 0 25%}
 .seg button.on{background:var(--grad);color:var(--on-violet);font-weight:600}
 .pick{position:relative;display:flex;align-items:center;gap:12px;border:1px solid var(--border2);border-radius:var(--r-m);min-height:46px;padding:0 14px;background:var(--bg2)}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
