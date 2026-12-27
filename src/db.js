@@ -1,7 +1,11 @@
 // On-phone storage. Every schema change is a NEW entry in MIGRATIONS; never edit or
 // remove an old one, so updates keep existing data.
 export const DB_NAME = 'fitness';
-export const STORES = ['kv', 'plans', 'sessions', 'sets', 'body', 'food', 'cardio', 'daily', 'photos', 'reports', 'health'];
+export const STORES = ['kv', 'plans', 'sessions', 'sets', 'body', 'food', 'cardio', 'daily', 'photos', 'reports', 'health', 'weighins', 'goalItems', 'changes'];
+
+// A weight saved before version 4 had a date but no time.
+export const weighinFromBody = (row) => (row?.weight > 0
+  ? { id: `w-${row.date}`, date: row.date, at: null, lb: row.weight, note: '', source: 'manual', sourceId: null } : null);
 
 export const MIGRATIONS = [
   (db) => {
@@ -16,6 +20,19 @@ export const MIGRATIONS = [
   },
   // v3: daily numbers from a watch.
   (db) => { db.createObjectStore('health', { keyPath: 'id' }); },
+  // v4: every weigh-in kept on its own (the body row stays as the day's value), separate goals,
+  // and a log of plan changes. Existing weights are copied, never moved.
+  (db, tx) => {
+    for (const s of ['weighins', 'goalItems', 'changes']) db.createObjectStore(s, { keyPath: 'id' });
+    const target = tx.objectStore('weighins');
+    tx.objectStore('body').openCursor().onsuccess = (e) => {
+      const cursor = e.target.result;
+      if (!cursor) return;
+      const w = weighinFromBody(cursor.value);
+      if (w) target.put(w);
+      cursor.continue();
+    };
+  },
 ];
 
 const request = (r) => new Promise((res, rej) => {

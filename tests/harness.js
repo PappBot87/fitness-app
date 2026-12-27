@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const types = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json' };
 
-export async function start() {
+export async function start({ scale } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'fit-'));
   const site = join(work, 'site');
   for (const f of ['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'src', 'assets', 'scripts']) cpSync(f, join(site, f), { recursive: true });
@@ -21,7 +21,7 @@ export async function start() {
       res.end(body);
     } catch { res.writeHead(404); res.end(); }
   }).listen(0);
-  const context = await chromium.launchPersistentContext(join(work, 'profile'), { ...devices['Galaxy S9+'], viewport: { width: 384, height: 824 }, acceptDownloads: true });
+  const context = await chromium.launchPersistentContext(join(work, 'profile'), { ...devices['Galaxy S9+'], viewport: { width: 384, height: 824 }, ...(scale && { deviceScaleFactor: scale }), acceptDownloads: true });
   return {
     work, site, context,
     url: `http://localhost:${server.address().port}/`,

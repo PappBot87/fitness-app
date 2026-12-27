@@ -2,6 +2,7 @@
 import { todayIso, daysBetween } from '../generator.js';
 import { weightTrend } from '../trends.js';
 import { byId } from '../exercises.js';
+import { appHeader } from '../ui/parts.js';
 import { LIMITS, round1, readMeasure, mergeBody, smoothed, strengthHistory } from '../progress-math.js';
 
 // Makes a phone photo small enough to store: a JPEG data URL no bigger than maxSize on either side.
@@ -181,6 +182,7 @@ export default function setup(ctx) {
   };
   const see = (id) => $(id)?.scrollIntoView({ block: 'nearest' });
 
+  ctx.addView('progress', () => `${appHeader()}<div class="in"><h1>Progress</h1>${ctx.slot('progress')}</div>`);
   ctx.addActions({
     'progress.edit': () => { editing = true; ctx.render(); },
     'progress.cancel': () => { editing = false; ctx.render(); },

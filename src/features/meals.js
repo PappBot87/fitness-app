@@ -2,6 +2,7 @@
 import { todayIso, addDays } from '../generator.js';
 import { ACTIVITY, PACES, dailyTarget, maintenanceSuggestion } from '../nutrition.js';
 import { RECIPES, recipeById, perServing, parseDislikes, filterRecipes, planWeek, storagePlan, prepSteps, groceryList, amountText, groceryText } from '../recipes.js';
+import { appHeader } from '../ui/parts.js';
 import { shrinkImage } from './progress.js';
 import * as photoAi from '../photo-ai.js';
 
@@ -284,7 +285,10 @@ export default function setup(ctx) {
     return String(kcal).trim() !== '' && k >= 0 && k <= 10000 && p >= 0 && p <= 500 ? { kcal: Math.round(k), protein: Math.round(p) } : null;
   };
 
+  ctx.addView('food', () => `${appHeader()}<div class="in"><h1>Nutrition</h1>${ctx.slot('food')}</div>`);
   ctx.addActions({
+    'food.snap': () => ctx.go('food'),
+    'food.water': () => ctx.go('food'),
     'meals.day': action((by) => {
       const next = addDays(shown(), Number(by));
       day = next < today() ? next : null;

@@ -43,6 +43,12 @@ export function currentWeight(exId, sessions, sets, override, rules, excludeSess
     return { weight: override.weight, why: 'You set this weight yourself.', last };
   }
   if (!last) return { weight: null, why: '', last: null };
+  // Discomfort (2 = moderate, 3 = bad) never leads to more weight.
+  const pain = last.session.pain?.[exId]?.level || 0;
+  if (pain >= 2) {
+    const top = Math.max(...last.sets.map((s) => s.weight));
+    return { weight: lighterWeight(top, rules.step), why: 'You reported discomfort last time, so start lighter. Stop or swap this move if it comes back.', last };
+  }
   return { ...nextWeight(last.sets, rules), last };
 }
 

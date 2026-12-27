@@ -1,4 +1,4 @@
-import { STORES } from './db.js';
+import { STORES, weighinFromBody } from './db.js';
 
 export async function exportData(db, appVersion, now = new Date()) {
   const stores = {};
@@ -23,5 +23,7 @@ export function validateBackup(data, schema) {
 
 export async function importData(db, data) {
   validateBackup(data, db.version);
-  await db.replaceAll(data.stores);
+  // Backups made before version 4 keep weights only in the body rows.
+  const weighins = data.stores.weighins ?? (data.stores.body || []).map(weighinFromBody).filter(Boolean);
+  await db.replaceAll({ ...data.stores, weighins });
 }

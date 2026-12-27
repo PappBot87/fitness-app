@@ -6,6 +6,7 @@ export const GENERATOR_VERSION = 1;
 export const DAY_OFFSETS = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 2, 4, 6], 5: [0, 1, 2, 4, 5] };
 
 export const DEFAULT_PROFILE = {
+  bodyUnit: 'lb',
   startDate: null, daysPerWeek: 4, minutes: 50,
   equipment: ['dumbbells', 'bench', 'incline', 'treadmill'],
   protect: [], step: 5, maxWeight: 90, restWalks: true,

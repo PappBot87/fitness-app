@@ -1,0 +1,43 @@
+// Screenshots with made-up sample data. Usage: node tests/shots.js <folder> [names,...]
+import { mkdirSync } from 'node:fs';
+import { start, seed } from './harness.js';
+import { sample } from './sample.js';
+const [out = 'shots', only] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const app = await start({ scale: 2.5 });
+const page = await app.context.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await page.goto(app.url);
+await page.getByRole('button', { name: 'Create my plan' }).waitFor();
+const want = (n) => !only || only.split(',').includes(n);
+const shot = async (n, full = false) => { if (want(n)) { await page.waitForTimeout(350); await page.screenshot({ path: `${out}/${n}.png`, fullPage: full }); } };
+await shot('setup', true);
+await seed(page, Object.assign(sample(), process.env.WATCH && (await import('./sample.js')).watch?.()));
+await page.reload();
+await page.getByRole('heading', { name: /, Sam/ }).waitFor();
+await shot('today'); await shot('today-full', true);
+const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
+for (const t of ['Train', 'Food', 'Progress', 'Health']) { await tab(t); await shot(t.toLowerCase()); await shot(`${t.toLowerCase()}-full`, true); }
+await page.getByRole('button', { name: 'Settings' }).click(); await shot('settings-full', true);
+await tab('Today');
+await page.getByRole('button', { name: 'Log weight' }).click(); await shot('weight-sheet'); await page.keyboard.press('Escape');
+await tab('Today');
+await page.getByRole('button', { name: 'Start workout' }).click();
+await shot('warmup');
+await page.locator('.steps-bar button').nth(2).click();
+await page.getByRole('button', { name: 'Log set', exact: true }).click();
+if (await page.locator('dialog[open]').count()) { await page.locator('[data-sheet="weight"]').fill('35'); await page.locator('dialog').getByRole('button', { name: 'Log set' }).click(); }
+await shot('workout-rir');
+await page.getByRole('group', { name: 'Reps left in the tank' }).getByRole('button', { name: '3' }).click();
+await page.getByRole('button', { name: 'Log set', exact: true }).click();
+await page.getByRole('group', { name: 'Reps left in the tank' }).getByRole('button', { name: '3' }).click();
+await shot('workout');
+await page.getByRole('button', { name: 'Workout options' }).click(); await shot('workout-menu'); await page.keyboard.press('Escape');
+await page.locator('.set-row .done-dot').first().click(); await shot('set-sheet'); await page.keyboard.press('Escape');
+await page.locator('.steps-bar button').nth(1).click();
+await page.getByRole('button', { name: /View form/ }).click(); await shot('demo');
+if (errors.length) console.error('ERRORS', errors);
+await app.close();
+process.exit(errors.length ? 1 : 0);

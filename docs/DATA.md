@@ -45,7 +45,27 @@ Each `src/features/<name>.js` default-exports `setup(ctx)`, called once before d
 - `render()` rebuilds the page and drops unsaved form text, so only call it after an action. `<details data-key="unique">` stay open.
 - Keep the maths in pure, exported functions in their own file so `node --test` can check them.
 
-## Look
-Reuse the classes in `styles.css`: `.c` card, `.r` row, `.s` quiet text, `.why` hint, `.ok`, `.go` main
-button (one per card), `.link`, `label.f` form row, `.chips` with `button.on`, `.bar`, `.num`.
-44 px touch targets, plain short words, "Not enough data yet" instead of empty charts.
+## Look (V3, approved mockups)
+Tokens and classes live in `styles.css`; shared HTML pieces in `src/ui/parts.js` (`appHeader`, `backHeader`, `segmented`, `picker`, `progressBar`,
+`metricRow`, `lineChart`), icons in `src/ui/icons.js` (`icon(name, size)`, Lucide only, no emoji), bottom sheets in `src/ui/sheet.js`.
+Classes: `.c` card, `.r` row, `.s` quiet text, `.why` warning text, `.go` main button (one per card), `.ghost` outlined, `.link`, `label.f` form row,
+`.chips`/`.seg` choices, `.item` list row, `.meal`, `.stats`, `.big`, `.badge` (`.flat`, `.down`), `.gauge`, `.macro`, `.faces`, `.chart`.
+44 px touch targets, plain short words, "Not enough data yet" instead of empty charts. Never invent or pre-fill numbers. Label estimates.
+
+## Screens
+`ctx.addView(name, fn)` registers a screen; `ctx.go(name)` or `data-do="go:name"` opens it and adds a back step. Main tabs: today, train, food, progress, health.
+`ctx.openSheet(() => html)` opens a bottom sheet that is redrawn after each render; `ctx.closeSheet()`, `data-do="sheet.close"`.
+`ctx.noticeSources.push(() => [[title, text, action]])` adds to the bell. Pages for `addCard`: today, week (Train), food, progress, health, settings, workout.
+
+## Added in database version 4
+- `weighins` `{id, date, at, lb, note, source, sourceId}`: every weigh-in. `at` is null for weights saved before version 4. `body.weight` is the day's value,
+  the average of that day's weigh-ins, and stays what trends and calorie maths read. Write both together. Synced rows use `id: '<source>-<sourceId>'`, so a repeat sync replaces, never duplicates.
+- `body` rows may also have `chest, arm, thigh` (inches) and `bodyFat` (percent) with `bodyFatSource`.
+- `goalItems` `{id, kind, target, start, unit, exId, targetDate, setAt, archived, history:[{at, target}]}`. `kv.goals` (weight, waist, date) still works.
+- `changes` `{id, at, area, what, why, evidence, expect, review, status:'proposed'|'accepted'|'declined'|'reversed'}`: every change to the plan.
+- `food` may also have `meal` ('breakfast'|'lunch'|'dinner'|'snack'), `carbs`, `fat`, `fibre`, `source`, `servings`, `uncertain`. Missing means unknown, never 0.
+- `daily` may also have `energy, mood, fatigue, soreness, shoulder` (1 to 5, or 0 to 3 for shoulder), `waterMl`.
+- `health` may also have `steps, stepsHourly[24], distanceKm, sleep {awake, rem, light, deep (minutes), stages:[{stage, start, end}]}, bodyBattery {low, high},
+  activeKcal, restingKcal, intensityMinutes, vo2max, floors, respiration, spo2, syncedAt`.
+- `sessions` may also have `step, extra, notes, pain {exId: {level 0-3}}, warmups, pausedAt, pausedMs, restTotal`. `sets.rir` may be null.
+- `kv.profile` may also have `name, bodyUnit 'lb'|'kg', weighReminder 'HH:MM', sound, haptic`. Weights are always stored in lb (`src/units.js` converts).
