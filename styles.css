@@ -94,7 +94,7 @@ nav button.on .fill{fill:currentColor}
 .steps-bar .on i{box-shadow:0 0 0 1px var(--bg),0 0 0 2px var(--violet)}
 .clock{font-size:1.75rem;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .media{position:relative;display:block;width:100%;padding:0;border:1px solid var(--border);border-radius:var(--r-l);overflow:hidden;background:#17161d;height:152px}
-.media .still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.media .still,.stage .still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .media .tag{position:absolute;left:12px;bottom:9px;display:flex;gap:7px;align-items:center;font-weight:550;font-size:.94rem;text-shadow:0 1px 4px #000}
 .playbtn{position:absolute;inset:0;margin:auto;width:46px;height:46px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;background:rgba(12,13,17,.55);color:#fff}
 .playbtn .i{fill:currentColor;margin-left:2px}

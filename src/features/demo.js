@@ -11,9 +11,10 @@ export const poses = (e, both = false) => (e.img
   : `<div class="pose" role="img" aria-label="${esc(e.name)}, first position">${figure(e.art, 0)}</div>${both ? `<div class="pose" style="opacity:0" role="img" aria-label="${esc(e.name)}, second position">${figure(e.art, 1)}</div>` : ''}`);
 // Once videos are on, the card shows YouTube's own still over the drawing. If it cannot load, the drawing is there.
 export const videosOn = () => localStorage.getItem('videos') === 'on' && navigator.onLine;
+const stillOf = (m) => `<img class="still" data-still="1" src="https://i.ytimg.com/vi/${esc(m.videoId)}/${m.still || 'hq1'}.jpg" alt="" referrerpolicy="no-referrer">`;
 export const media = (e) => {
   const m = mediaFor(e);
-  if (m.kind === 'youtube' && videosOn()) return `${poses(e)}<img class="still" data-still="1" src="https://i.ytimg.com/vi/${esc(m.videoId)}/${m.still || 'hq1'}.jpg" alt="" referrerpolicy="no-referrer">`;
+  if (m.kind === 'youtube' && videosOn()) return `${poses(e)}${stillOf(m)}`;
   return m.poster ? `<img src="${esc(m.poster)}" alt="" style="width:100%;height:100%;object-fit:cover">` : poses(e);
 };
 
@@ -44,8 +45,8 @@ export default function setup(ctx) {
     let info; let event;
     try { ({ event, info } = JSON.parse(ev.data)); } catch { return; }
     if (event === 'onError') { video = false; yt = null; play(false); ctx.notify('The video could not play. Here is the drawing.'); ctx.render(); return; }
-    if (!yt.ready) { yt.ready = true; if (speed !== 1) say('setPlaybackRate', speed); }
-    if (typeof info?.playerState === 'number' && info.playerState !== 3) { playing = info.playerState === 1; showPlaying(); if (info.playerState === 0) { seek(0); say('playVideo'); } }
+    if (!yt.ready) { yt.ready = true; say('unloadModule', 'captions'); if (speed !== 1) say('setPlaybackRate', speed); }
+    if (typeof info?.playerState === 'number' && info.playerState !== 3) { playing = info.playerState === 1; showPlaying(); if (playing) say('unloadModule', 'captions'); if (info.playerState === 0) { seek(0); say('playVideo'); } }
     if (typeof info?.currentTime === 'number') {
       yt.time = Math.max(0, info.currentTime - yt.m.start);
       if (yt.time >= yt.len) seek(0); // loop the repetitions, without the title card
@@ -84,7 +85,7 @@ export default function setup(ctx) {
   function stage(e, m) {
     if (m.kind === 'youtube' && video) {
       const p = new URLSearchParams({ enablejsapi: 1, controls: 0, playsinline: 1, rel: 0, autoplay: 1, mute: 1, start: Math.floor(m.start), origin: location.origin });
-      return `<iframe title="${esc(e.name)} video" src="${HOST}/embed/${esc(m.videoId)}?${p}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+      return `${stillOf(m)}<iframe title="${esc(e.name)} video" src="${HOST}/embed/${esc(m.videoId)}?${p}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     }
     if (m.kind === 'file') return `<video src="${esc(m.src)}" data-clip="${e.id}" autoplay loop muted playsinline controls aria-label="${esc(e.name)} video"></video>`;
     return poses(e, true);
@@ -103,7 +104,7 @@ export default function setup(ctx) {
       ${m.kind !== 'file' ? `<div class="ctrl"><button class="icon" id="playpause" data-do="demo.toggle" aria-label="Play">${icon('play', 24)}</button><span id="stamp">${stamp(live ? 0 : t)} / ${stamp(len)}</span><input id="scrub" type="range" min="0" max="${len - 0.01}" step="0.01" value="${live ? 0 : t}" aria-label="Position in the movement"><button class="pill" data-do="demo.speed" aria-label="Playback speed">${speed}x</button><button class="icon" data-do="demo.full" aria-label="Full screen">${icon('maximize', 22)}</button></div>` : ''}</div>
       ${m.kind === 'youtube' && !video ? (navigator.onLine ? `<button data-do="demo.video">${icon('play', 20)} Watch the video</button><p class="s">Plays here from YouTube, which may show ads or collect data. After this, videos open by themselves.</p>` : '<p class="s">The video needs internet. The drawing works offline.</p>') : ''}
       ${live ? '<button class="link" data-do="demo.drawing">Show the drawing instead</button>' : ''}
-      <h2>Form cues</h2><div>${e.cues.map((c) => `<p class="cue">${icon('check', 24)}<span>${esc(c)}</span></p>`).join('')}</div>
+      <h2>Form cues</h2><div>${e.cues.map((c) => `<p class="cue">${icon('check', 24)}<span>${esc(c)}</span></p>`).join('')}</div>${e.drawing && !live ? `<p class="s">${esc(e.drawing)}</p>` : ''}
       <button class="ghost" data-do="back">${ctx.active() ? 'Back to workout' : 'Back'}</button>
       ${GUIDES[id] ? `<details data-key="guide-${id}"><summary>More about this move</summary><div class="in" style="padding:0 0 8px">${block('Setup', g.setup)}${block('Movement', g.move)}${block('Breathing', g.breathing)}${block('Common mistakes', g.mistakes)}${block('Main muscles', g.primary)}${block('Helping muscles', g.secondary)}${block('Make it easier or harder', g.options)}${block('If your shoulder is sensitive', g.shoulder)}</div></details>` : ''}
       <p class="s">Demo: ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.provider)}</a>` : esc(m.provider)}, ${esc(m.licence)}. General guidance, not medical advice.</p></div>`;
