@@ -4,7 +4,7 @@
 // kind 'youtube' uses YouTube's own embedded player (its terms allow embedding; nothing is copied or stored).
 // start and end (seconds) loop only the repetitions, without title cards.
 // status: 'approved' (Steve said yes) or 'review' (frames checked against the cues, waiting for Steve's look).
-const yt = (provider, videoId, start, end, variation) => ({ provider: `${provider} on YouTube`, kind: 'youtube', videoId, start, end, variation, url: `https://www.youtube.com/watch?v=${videoId}`, licence: 'played with YouTube\'s embedded player', status: 'review', checked: '2026-12-26' });
+const yt = (provider, videoId, start, end, variation) => ({ provider: `${provider} on YouTube`, kind: 'youtube', videoId, start, end, variation, url: `https://www.youtube.com/watch?v=${videoId}`, licence: 'played with YouTube\'s embedded player', status: 'approved', checked: '2026-12-26' });
 
 export const MEDIA = {
   'squat-bench': yt('My PT Hub', 'Hubihzon0Vw', 2, 14, 'Dumbbells at the sides, light touch on a flat bench, side view'),

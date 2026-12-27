@@ -12,7 +12,7 @@ Read this first, then only the files your task touches. Keep it under 80 lines.
 | Shell, plan building, settings, updates | `src/app.js` | working |
 | Today | `src/features/today.js`, `src/insight.js` | working |
 | Workout, rest timer, swaps | `src/features/workout.js`, `src/workout-math.js`, `src/timer.js` | working |
-| Demos | `src/features/demo.js`, `src/media.js`, `src/guides.js` | 5 real videos waiting for Steve; every other exercise has its drawing |
+| Demos | `src/features/demo.js`, `src/media.js`, `src/guides.js` | 5 real videos, approved 2026-12-27; every other exercise has its drawing |
 | Weekly plan and rules | `src/generator.js`, `src/progression.js`, `src/adapt.js` | working |
 | Suggested changes, 4-week blocks | `src/coach.js`, `src/features/coach.js` | working: steps up wait for a yes, protective steps apply and can be undone |
 | Body weight, waist | `src/features/weight.js`, `src/weight-math.js` | working |
@@ -30,7 +30,7 @@ Read this first, then only the files your task touches. Keep it under 80 lines.
 None of these replace trying it on the real phone.
 
 ## To release V3
-1. Steve approves the app, and the videos in `src/media.js` (set `status: 'approved'`).
+1. Approved by Steve on 2026-12-27, app and videos. Release after his workout at 2 PM Toronto that day.
 2. Steve saves a backup file from the current app.
 3. Run all checks, merge the branch into the live branch, push. Later fixes get a new number in `src/version.js`.
 4. On the phone: open the app, tap "Update now". Never delete the app to update it: that deletes the data.
