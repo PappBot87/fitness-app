@@ -33,7 +33,7 @@ await shot('workout-rir');
 await page.getByRole('group', { name: 'Reps left in the tank' }).getByRole('button', { name: '3' }).click();
 await page.getByRole('button', { name: 'Log set', exact: true }).click();
 await page.getByRole('group', { name: 'Reps left in the tank' }).getByRole('button', { name: '3' }).click();
-await shot('workout');
+await page.evaluate(() => scrollTo(0, 0)); await shot('workout');
 await page.getByRole('button', { name: 'Workout options' }).click(); await shot('workout-menu'); await page.keyboard.press('Escape');
 await page.locator('.set-row .done-dot').first().click(); await shot('set-sheet'); await page.keyboard.press('Escape');
 await tab('Today'); await tab('Train'); await page.goBack().catch(() => {});

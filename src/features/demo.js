@@ -18,6 +18,8 @@ export const media = (e) => {
   return m.poster ? `<img src="${esc(m.poster)}" alt="" style="width:100%;height:100%;object-fit:cover">` : poses(e);
 };
 
+// A play button only where a real video opens.
+export const hasVideo = (e) => mediaFor(e).kind !== 'drawing' && (mediaFor(e).kind !== 'youtube' || videosOn());
 const LOOP = 4; // seconds for one repetition of a drawing
 export default function setup(ctx) {
   let id = null;
@@ -102,7 +104,7 @@ export default function setup(ctx) {
     const block = (title, text) => (text?.length ? `<div><h3>${title}</h3>${Array.isArray(text) ? `<ul class="s">${text.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="s">${esc(text)}</p>`}</div>` : '');
     return `${backHeader(e.name)}<div class="in" style="padding-top:8px"><div class="player" id="player"><div class="stage${live ? ' wide-video' : ''}" id="stage">${stage(e, m)}</div>
       ${m.kind !== 'file' ? `<div class="ctrl"><button class="icon" id="playpause" data-do="demo.toggle" aria-label="Play">${icon('play', 24)}</button><span id="stamp">${stamp(live ? 0 : t)} / ${stamp(len)}</span><input id="scrub" type="range" min="0" max="${len - 0.01}" step="0.01" value="${live ? 0 : t}" aria-label="Position in the movement"><button class="pill" data-do="demo.speed" aria-label="Playback speed">${speed}x</button><button class="icon" data-do="demo.full" aria-label="Full screen">${icon('maximize', 22)}</button></div>` : ''}</div>
-      ${m.kind === 'youtube' && !video ? (navigator.onLine ? `<button data-do="demo.video">${icon('play', 20)} Watch the video</button><p class="s">Plays here from YouTube, which may show ads or collect data. After this, videos open by themselves.</p>` : '<p class="s">The video needs internet. The drawing works offline.</p>') : ''}
+      ${m.kind === 'youtube' && !video ? (navigator.onLine ? `<button data-do="demo.video">${icon('play', 20)} Watch the video</button><p class="s">Plays here from YouTube, which may show ads or collect data.</p>` : '<p class="s">The video needs internet. The drawing works offline.</p>') : ''}
       ${live ? '<button class="link" data-do="demo.drawing">Show the drawing instead</button>' : ''}
       <h2>Form cues</h2><div>${e.cues.map((c) => `<p class="cue">${icon('check', 24)}<span>${esc(c)}</span></p>`).join('')}</div>${e.drawing && !live ? `<p class="s">${esc(e.drawing)}</p>` : ''}
       <button class="ghost" data-do="back">${ctx.active() ? 'Back to workout' : 'Back'}</button>

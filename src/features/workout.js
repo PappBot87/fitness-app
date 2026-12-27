@@ -6,7 +6,7 @@ import { secondsLeft, clock } from '../timer.js';
 import { elapsedMs, pausedFor, idleGap, clockLong, durationText, warmupSets, setVolume, newRecords } from '../workout-math.js';
 import { icon, esc, backHeader, segmented } from '../ui/parts.js';
 import { openSheet, closeSheet, redrawSheet, sheetOpen } from '../ui/sheet.js';
-import { media, poses } from './demo.js';
+import { media, poses, hasVideo } from './demo.js';
 import { syncFinisher } from './training.js';
 
 const ringClock = (s) => clock(s).padStart(5, '0');
@@ -108,7 +108,7 @@ export default function setup(ctx) {
     const ticks = s.warmups?.[ex.exId] || [];
     const pain = s.pain?.[ex.exId]?.level || 0;
     return `<h1 style="margin-top:4px">${esc(e.name)}</h1><p class="s" style="margin-top:-6px;font-size:.97rem">${convention(e)}</p>
-      <button class="media" data-do="demo:${e.id}" aria-label="View form for ${esc(e.name)}">${media(e)}<span class="playbtn">${icon('play', 20)}</span><span class="tag">View form ${icon('external-link', 17)}</span></button>
+      <button class="media" data-do="demo:${e.id}" aria-label="View form for ${esc(e.name)}">${media(e)}${hasVideo(e) ? `<span class="playbtn">${icon('play', 20)}</span>` : ''}<span class="tag">View form ${icon('external-link', 17)}</span></button>
       <div><div class="table thead"><span>Set</span><span>${e.unit === 'lb' ? 'lb' : ''}</span><span>${e.unit === 'sec' ? 'Seconds' : 'Reps'}</span><span></span></div>
       <div class="sets" style="margin-top:6px">${Array.from({ length: rowsFor(s, ex) }, (_, i) => setRow(s, ex, i + 1, current)).join('')}</div></div>
       ${problem ? `<p class="why" role="alert">${esc(problem)}</p>` : ''}

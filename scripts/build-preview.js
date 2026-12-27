@@ -14,7 +14,7 @@ const edit = (file, pairs) => {
 // The preview frame blocks YouTube, so the button opens the video on YouTube instead.
 edit('src/features/demo.js', [
   ["localStorage.getItem('videos') === 'on' && navigator.onLine", 'false'],
-  ["`<button data-do=\"demo.video\">${icon('play', 20)} Watch the video</button><p class=\"s\">Plays here from YouTube, which may show ads or collect data. After this, videos open by themselves.</p>`",
+  ["`<button data-do=\"demo.video\">${icon('play', 20)} Watch the video</button><p class=\"s\">Plays here from YouTube, which may show ads or collect data.</p>`",
     "`<a class=\"btn\" style=\"display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:14px;background:var(--grad);color:var(--on-violet);font-weight:600;text-decoration:none\" href=\"${esc(m.url)}\" target=\"_blank\" rel=\"noopener\">${icon('play', 20)} Watch on YouTube</a><p class=\"s\">In the real app this plays right here. This preview page is not allowed to show YouTube.</p>`"],
 ]);
 edit('src/app.js', [["if (!('serviceWorker' in navigator)) return;", 'return;']]);

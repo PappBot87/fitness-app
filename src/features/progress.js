@@ -117,12 +117,18 @@ export default function setup(ctx) {
     const today = todayIso();
     const bounds = rangeBounds(range, today, custom);
     const t = trainingSummary(ctx.S, byId, bounds.from, bounds.to);
-    const planned = plannedBetween(ctx.S, bounds.from, bounds.to, today);
     const half = (name, value, label) => `<div class="r" style="justify-content:flex-start;gap:14px">${icon(name, 34)}<div><b style="display:block;font-size:1.6rem;line-height:1.1" class="tn">${value}</b><span class="s">${label}</span></div></div>`;
-    const groups = t.groups.map(([name, sets]) => line(name, `${sets} ${sets === 1 ? 'set' : 'sets'}`)).join('');
     return `<div class="c" id="progress-summary"><h3>Training summary</h3>
-      <div style="display:grid;grid-template-columns:1fr 1px 1fr;gap:14px">${half('calendar', t.workouts, t.workouts === 1 ? 'workout' : 'workouts')}<i style="background:var(--border)"></i>${half('clock', t.ms === null ? '–' : durationText(t.ms), 'training')}</div>
-      <details data-key="progress-numbers"><summary>More numbers</summary><div style="display:grid;gap:8px">
+      <div style="display:grid;grid-template-columns:1fr 1px 1fr;gap:14px">${half('calendar', t.workouts, t.workouts === 1 ? 'workout' : 'workouts')}<i style="background:var(--border)"></i>${half('clock', t.ms === null ? '–' : durationText(t.ms), 'training')}</div></div>`;
+  }
+  // Below the report button, so the main screen stays short.
+  function numbers() {
+    const today = todayIso();
+    const bounds = rangeBounds(range, today, custom);
+    const t = trainingSummary(ctx.S, byId, bounds.from, bounds.to);
+    const planned = plannedBetween(ctx.S, bounds.from, bounds.to, today);
+    const groups = t.groups.map(([name, sets]) => line(name, `${sets} ${sets === 1 ? 'set' : 'sets'}`)).join('');
+    return `<div class="c" style="padding-block:4px"><details data-key="progress-numbers"><summary>More training numbers</summary><div style="display:grid;gap:8px;padding-bottom:8px">
         ${line('Total volume', t.volume === null ? null : `${t.volume.toLocaleString('en-US')} lb`)}${line('Sets', t.sets || null)}
         ${line('Planned workouts done', planned ? `${Math.min(100, Math.round((t.workouts / planned) * 100))}% of ${planned}` : null)}
         ${line('Cardio', t.cardio ? `${t.cardio} min` : null)}
@@ -195,7 +201,7 @@ export default function setup(ctx) {
     const shownLift = main.match(/<option value="([^"]+)" selected>/)?.[1];
     return `${appHeader()}<div class="in"><h1>Progress</h1>${ranges()}${main}${summary()}${bests(series)}
       <button class="go split" data-do="report.open:month"><span style="display:flex;align-items:center;gap:14px">${icon('file-text', 24)}Monthly report</span>${icon('arrow-right', 24)}</button>
-      ${estimate(series, shownLift)}${notes(series)}${ctx.slot('progress')}${weights()}${past()}${photos()}</div>`;
+      ${numbers()}${estimate(series, shownLift)}${notes(series)}${ctx.slot('progress')}${weights()}${past()}${photos()}</div>`;
   });
 
   // ---------- actions ----------

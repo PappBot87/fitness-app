@@ -277,7 +277,7 @@ function profileForm() {
 // ---------- rendering ----------
 let shownDay = '';
 const TABS = [['today', 'Today', 'house'], ['train', 'Train', 'dumbbell'], ['food', 'Food', 'utensils'], ['progress', 'Progress', 'chart-no-axes-column'], ['health', 'Health', 'heart']];
-const PARENT = { workout: 'train', library: 'train', settings: '' };
+const PARENT = { workout: 'train', library: 'train', changes: 'train', goals: 'progress', report: 'progress', weight: 'progress', body: 'progress', settings: '' };
 const scrolls = {}; // where each screen was left
 // Every render replaces the page, so keyboard and screen-reader focus is put back on the same control, the next one like it, or the title.
 function focusKeeper(top) {
