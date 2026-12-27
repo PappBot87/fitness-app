@@ -41,6 +41,9 @@ const GYM = {
 };
 
 export const slotOf = (id) => SLOTS.find(([slot, pool]) => pool.includes(id) || GYM[slot].includes(id))?.[0] ?? null;
+// The arm and leg moves share one slot, so a close variation has to come from the same group.
+const CLOSE = [['hammer-curl', 'db-curl', 'cable-curl', 'rope-curl'], ['kickback', 'triceps-ext', 'pushdown'], ['step-up', 'rear-lunge'], ['rear-raise']];
+export const closeMoves = (a, b) => slotOf(a) === slotOf(b) && (slotOf(a) !== 'extra' || CLOSE.some((g) => g.includes(a) && g.includes(b)));
 export const isMain = (id) => !['extra', 'core'].includes(slotOf(id));
 
 const atGym = (profile) => ({ ...profile, equipment: [...profile.equipment, 'gym', 'dumbbells', 'bench', 'incline', 'treadmill'] });
@@ -63,7 +66,8 @@ export function swapOptions(exId, place, profile, used = []) {
   if (!slot) return [];
   const p = place === 'gym' ? atGym(profile) : profile;
   const pool = [...(place === 'gym' ? GYM[slot] : []), ...SLOTS.find(([s]) => s === slot)[1]];
-  return pool.filter((id) => id !== exId && !used.includes(id) && allowed(id, p));
+  const ok = pool.filter((id) => id !== exId && !used.includes(id) && allowed(id, p));
+  return [...ok.filter((id) => closeMoves(id, exId)), ...ok.filter((id) => !closeMoves(id, exId))];
 }
 
 const sized = (ex, exId) => {
@@ -118,7 +122,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
   let baseSets = gentle ? 2
     : adapt ? clamp(prevMain + Math.min(1, adapt.setsDelta), 2, 4)
       : consistent ? Math.max(3, prevMain) : done !== null && done < 0.5 ? 2 : prevMain;
-  let mainSets = adapt?.deload ? Math.max(2, baseSets - 1) : baseSets;
+  let mainSets = baseSets;
   const prevWalk = previousPlan?.walkMinutes ?? 8;
   let walkMinutes = weekIndex === 0 ? 8
     : adapt ? clamp(prevWalk + Math.min(2, adapt.walkDelta), 5, 25)
@@ -139,6 +143,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
       if (!id) continue;
       // Accepted swaps stay in place until they run out, unless your settings now rule the new move out.
       if (swaps[id] && allowed(swaps[id], profile)) id = swaps[id];
+      if (swaps[id] === null) continue; // left out for now, because it hurt and nothing similar is available
       const e = byId[id];
       const main = slot !== 'extra' && slot !== 'core';
       // Presses keep the higher rep range when the shoulder needs care, and body weight moves always do.
@@ -175,6 +180,7 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
   });
 
   // Fit the longest day into your minutes: small moves first, then the walk, then main sets, then the arm move.
+  const wanted = { sets: mainSets, walk: walkMinutes, extra: dropExtra };
   let days = build();
   const tooLong = () => Math.max(...days.map(estimateMinutes)) > profile.minutes + 5;
   const cuts = [
@@ -185,10 +191,14 @@ export function generateWeek({ profile, weekIndex, previousPlan = null, sessions
     () => !dropExtra && (dropExtra = true),
   ];
   for (let i = 0; tooLong() && i < cuts.length;) { if (cuts[i]()) days = build(); else i++; }
-  if (!adapt?.deload) baseSets = mainSets;
+  baseSets = mainSets;
+  // A lighter week comes off the fitted week, so nothing grows in it.
+  if (adapt?.deload && baseSets > 2) { mainSets = baseSets - 1; days = build(); }
 
   const plan = { id: `week-${weekIndex}`, weekIndex, startDate, mainSets, walkMinutes, generator: GENERATOR_VERSION, days };
   if (focus) plan.focus = focus;
+  // What had to give so the workout fits, for the explanation on Train.
+  plan.fit = { minutes: profile.minutes, small: smallSets < 2, walk: walkMinutes < wanted.walk, sets: baseSets < wanted.sets, extra: dropExtra && !wanted.extra };
   if (adapt) {
     // Easy walks on the first and last rest day, which spreads them out.
     const offsets = DAY_OFFSETS[profile.daysPerWeek];

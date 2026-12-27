@@ -57,6 +57,30 @@ const checks = {
     assert.deepEqual(errors, []);
     await app.close();
   },
+  async 'the reps-left question is in view, and swaps survive a change of place'() {
+    const { app, page, errors } = await open();
+    for (const height of [740, 824]) {
+      await page.setViewportSize({ width: height === 740 ? 360 : 384, height });
+      if (height === 740) await act(page, 'start:0');
+      await page.locator('.steps-bar button').nth(1).click();
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.locator('.dock').getByRole('button', { name: 'Log set' }).click();
+      const chips = page.getByRole('group', { name: 'Reps left in the tank' });
+      await chips.waitFor();
+      const [low, dock] = await page.evaluate(() => [document.querySelector('.restrow .chips').getBoundingClientRect().bottom, document.querySelector('.dock button').getBoundingClientRect().top]);
+      assert.ok(low <= dock, `${height}: the question ends at ${low}, the button starts at ${dock}`);
+      await chips.getByRole('button', { name: '2', exact: true }).click();
+      await chips.waitFor({ state: 'detached' });
+    }
+    const day = async () => (await rows(page, 'sessions')).find((s) => s.status === 'active').day.exercises.map((x) => x.exId);
+    const before = await day();
+    const from = before.find((id) => /press|push-up/.test(id));
+    const to = from === 'flat-press' ? 'incline-press' : 'flat-press';
+    for (const step of [`training.swap:${from}:${to}`, 'training.place:gym', 'training.place:home']) { await act(page, step); await page.waitForTimeout(250); }
+    assert.ok((await day()).includes(to) && !(await day()).includes(from));
+    assert.deepEqual(errors, []);
+    await app.close();
+  },
   async 'finishing after the week rolled over'() {
     const { app, page, errors } = await open(sample({ days: 28 }));
     const profile = (await rows(page, 'kv')).find((r) => r.key === 'profile');

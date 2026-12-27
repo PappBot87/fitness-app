@@ -264,7 +264,7 @@ function profileForm() {
     ${p.startDate ? '' : '<label class="f"><span>Your name (optional)</span><input type="text" name="name" maxlength="30" autocomplete="off" style="width:160px"></label>'}
     ${p.startDate ? '' : `<label class="f"><span>Main goal</span><select name="objective" style="max-width:190px"><option value="">Choose later</option>${Object.entries(OBJECTIVES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>`}
     <label class="f"><span>Workouts per week</span><select name="daysPerWeek">${opts([2, 3, 4, 5], p.daysPerWeek)}</select></label>
-    <label class="f"><span>Minutes per workout</span><select name="minutes">${opts([30, 40, 50, 60], p.minutes)}</select></label>
+    <label class="f"><span>Minutes per workout</span><select name="minutes">${opts([30, 40, 50, 60], p.minutes)}</select></label><p class="s">Approximate: a plan can run up to 5 minutes over.</p>
     <label class="f"><span>First workout date</span><input type="date" name="startDate" value="${esc(start)}" ${p.startDate ? 'disabled' : ''}></label>
     <h3>Equipment</h3>${[['dumbbells', 'Dumbbells'], ['bench', 'Bench'], ['incline', 'Bench inclines'], ['treadmill', 'Treadmill']].map(([v, l]) => check('equipment', v, l, p.equipment.includes(v))).join('')}
     <label class="f"><span>Heaviest dumbbell (lb)</span><input type="text" name="maxWeight" inputmode="numeric" min="5" max="200" value="${esc(p.maxWeight)}"></label>
@@ -532,7 +532,10 @@ document.addEventListener('input', (e) => {
   const el = e.target;
   if (!el.matches?.('input[inputmode=decimal],input[inputmode=numeric]') || el.type !== 'text') return;
   const clean = el.value.replaceAll(',', '.').replace(/[^\d.]/g, '').replace(/(\..*?)\./g, '$1');
-  if (clean !== el.value) el.value = clean;
+  if (clean === el.value) return;
+  const at = el.selectionStart - (el.value.length - clean.length);
+  el.value = clean;
+  el.setSelectionRange(at, at);
 }, true);
 document.addEventListener('change', (e) => {
   const spec = e.target.dataset?.change;

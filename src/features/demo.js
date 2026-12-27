@@ -86,7 +86,7 @@ export default function setup(ctx) {
 
   function stage(e, m) {
     if (m.kind === 'youtube' && video) {
-      const p = new URLSearchParams({ enablejsapi: 1, controls: 0, playsinline: 1, rel: 0, autoplay: 1, mute: 1, start: Math.floor(m.start), origin: location.origin });
+      const p = new URLSearchParams({ enablejsapi: 1, controls: 0, playsinline: 1, rel: 0, autoplay: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1, mute: 1, start: Math.floor(m.start), origin: location.origin });
       return `${stillOf(m)}<iframe title="${esc(e.name)} video" src="${HOST}/embed/${esc(m.videoId)}?${p}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     }
     if (m.kind === 'file') return `<video src="${esc(m.src)}" data-clip="${e.id}" autoplay loop muted playsinline controls aria-label="${esc(e.name)} video"></video>`;

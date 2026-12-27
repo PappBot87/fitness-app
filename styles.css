@@ -41,7 +41,7 @@ button:disabled{opacity:.4}
 .link{background:none;border:0;color:var(--violet);padding:0 6px}
 .icon{background:none;border:0;padding:0;width:44px;min-height:44px;color:var(--ink)}
 button.on{background:var(--violet);border-color:var(--violet);color:var(--on-violet)}
-.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:44px;flex:1;padding:0 8px;font-size:.94rem}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:44px;flex:1;padding:0 8px;font-size:min(.94rem,4.4vw)}
 .seg{display:flex;border:1px solid var(--border2);border-radius:var(--r-m);overflow:hidden}
 .seg button{flex:1;border:0;background:none;border-radius:11px;min-height:44px;padding:0 4px;font-size:min(.94rem,4.4vw);font-weight:500}
 .seg button.on{background:var(--grad);color:var(--on-violet);font-weight:600}
@@ -95,7 +95,7 @@ nav button.on .fill{fill:currentColor}
 .clock{font-size:1.75rem;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .media{position:relative;display:block;width:100%;padding:0;border:1px solid var(--border);border-radius:var(--r-l);overflow:hidden;background:#17161d;height:152px}
 .media .still,.stage .still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.media .tag{position:absolute;left:12px;bottom:9px;display:flex;gap:7px;align-items:center;font-weight:550;font-size:.94rem;text-shadow:0 1px 4px #000}
+.media .tag{position:absolute;left:12px;bottom:9px;display:flex;gap:7px;align-items:center;font-weight:550;font-size:min(.94rem,4.4vw);text-shadow:0 1px 4px #000}
 .playbtn{position:absolute;inset:0;margin:auto;width:46px;height:46px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;background:rgba(12,13,17,.55);color:#fff}
 .playbtn .i{fill:currentColor;margin-left:2px}
 .table{display:grid;grid-template-columns:52px 1fr 1fr 52px;text-align:center;align-items:center;font-variant-numeric:tabular-nums}
@@ -111,7 +111,8 @@ nav button.on .fill{fill:currentColor}
 .done-dot{background:var(--violet);color:var(--on-violet)}.open-dot{border:1.5px solid #9a78b8}
 .just .done-dot{animation:pop .4s var(--ease)}@keyframes pop{0%{transform:scale(.3)}60%{transform:scale(1.25)}}
 .restrow{display:flex;align-items:center;justify-content:center;gap:40px;min-height:108px}
-.ring{position:relative;width:104px;height:104px;display:grid;place-content:center;text-align:center}
+.restrow.ask{gap:14px}.restrow.ask .question{flex:1;display:grid;gap:8px}.restrow.ask .question .s{line-height:1.25;flex:1}.restrow.ask .ext{min-width:62px;padding:0 8px;min-height:40px;flex:none}.restrow.ask .chips{flex-wrap:nowrap;gap:5px}.restrow.ask .chips button{padding:0}
+.ring{flex:none;position:relative;width:104px;height:104px;display:grid;place-content:center;text-align:center}
 .ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
 .ring b{font-size:1.62rem;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}.ring span{font-size:.875rem;color:var(--dim)}
 .ring.over b{color:var(--ok)}
@@ -175,3 +176,4 @@ dialog.sheet{position:fixed;inset:auto 0 0;width:100%;max-width:560px;margin:0 a
 @media (orientation:landscape) and (max-height:500px){.media{height:130px}.stage{aspect-ratio:16/9}.hero{min-height:240px}nav button{flex-direction:row}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 [tabindex='-1']:focus{outline:none}
+@media (max-height:780px) and (orientation:portrait){.media{height:120px}}

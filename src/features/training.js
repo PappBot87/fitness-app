@@ -83,7 +83,10 @@ export default function setup(ctx) {
   ctx.addCard('week', 10, () => {
     const plan = ctx.currentPlan();
     if (!plan?.adapt?.reasons?.length) return '';
-    return `<div class="c"><h3>Why this week looks like this</h3><p class="s">Main lifts: ${plan.mainSets} sets. Treadmill: ${plan.walkMinutes} min.${plan.adapt.range ? ` Walking heart rate: about ${plan.adapt.range.join(' to ')}. Slow down if you cannot talk.` : ''}</p><ul class="s">${plan.adapt.reasons.map((t) => `<li>${ctx.esc(t)}</li>`).join('')}</ul></div>`;
+    const f = plan.fit || {};
+    const cut = [f.sets && 'fewer main sets', f.walk && 'a shorter walk', f.extra && 'no arm or step move', f.small && '1 set of the arm and core moves'].filter(Boolean);
+    const reasons = cut.length ? [...plan.adapt.reasons, `To fit about ${f.minutes} minutes: ${cut.join(', ')}. More minutes in Settings give more.`] : plan.adapt.reasons;
+    return `<div class="c"><h3>Why this week looks like this</h3><p class="s">Main lifts: ${plan.mainSets} sets. Treadmill: ${plan.walkMinutes} min.${plan.adapt.range ? ` Walking heart rate: about ${plan.adapt.range.join(' to ')}. Slow down if you cannot talk.` : ''}</p><ul class="s">${reasons.map((t) => `<li>${ctx.esc(t)}</li>`).join('')}</ul></div>`;
   });
 
   // Rest-day walks. A finished one is a normal cardio row with a stable id, so it counts once.
@@ -191,7 +194,9 @@ export default function setup(ctx) {
       if (!a) return ctx.render();
       const plan = ctx.S.plans.find((p) => p.id === a.planId);
       const keep = a.day.exercises.map((x) => x.exId).filter((id) => ctx.S.sets.some((s) => s.sessionId === a.id && s.exId === id));
-      const day = placeDay(a.day, plan?.days[a.dayIndex] ?? a.day, place, ctx.profile(), { block: Math.floor((plan?.weekIndex ?? 0) / 4), type: a.dayIndex % 2 }, keep);
+      // Moves you swapped yourself stay swapped, for example away from one that hurt.
+      const planned = (a.swaps || []).reduce((d, [from, to]) => (byId[to].machine ? d : swapExercise(d, from, to)), plan?.days[a.dayIndex] ?? a.day);
+      const day = placeDay(a.day, planned, place, ctx.profile(), { block: Math.floor((plan?.weekIndex ?? 0) / 4), type: a.dayIndex % 2 }, keep);
       await updateSession({ place, day });
       // Keep any saved treadmill minutes in step with the new walk or march.
       for (let n = 0; n < day.finisher.length; n++) if (ctx.active().checks[`fin-${n}`]) await syncFinisher(ctx, ctx.active(), `fin-${n}`);
@@ -199,7 +204,7 @@ export default function setup(ctx) {
     async 'training.swap'(from, to) {
       const a = ctx.active();
       if (!a || ctx.S.sets.some((s) => s.sessionId === a.id && s.exId === from)) return;
-      await updateSession({ day: swapExercise(a.day, from, to) });
+      await updateSession({ day: swapExercise(a.day, from, to), swaps: [...(a.swaps || []), [from, to]] });
     },
 
     async 'training.walk'(n) {

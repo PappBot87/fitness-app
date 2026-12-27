@@ -154,7 +154,8 @@ export default function setup(ctx) {
   function weights() {
     const ids = [...new Set(ctx.S.sets.map((s) => s.exId))].filter((id) => byId[id]?.unit === 'lb');
     const fields = ids.map((id) => {
-      const rules = { repMin: 8, repMax: 12, step: ctx.profile().step, max: byId[id].machine ? 500 : ctx.profile().maxWeight };
+      const planned = ctx.currentPlan()?.days.flatMap((d) => d.exercises).find((x) => x.exId === id);
+      const rules = { repMin: planned?.repMin ?? 8, repMax: planned?.repMax ?? 12, now: Date.now(), step: ctx.profile().step, max: byId[id].machine ? 500 : ctx.profile().maxWeight };
       const w = currentWeight(id, ctx.S.sessions, ctx.S.sets, ctx.kv(`weight:${id}`), rules);
       return `<label class="f"><span>${esc(byId[id].name)}</span><span><input type="text" inputmode="decimal" min="0" max="500" value="${esc(w.weight)}" data-change="weight:${id}"> lb</span></label>`;
     }).join('');

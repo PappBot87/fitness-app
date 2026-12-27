@@ -159,8 +159,8 @@ export function adaptPlan({ profile, today, weekIndex, previousPlan = null, sess
     reasons.push('Your watch numbers look good, so a slightly brisker workout walk is an option. Not a longer one.');
   }
 
-  // Said last, once every warning has had its turn, so it never contradicts them.
-  if (done >= 0.75) reasons.unshift(!deload && (setsDelta > 0 || walkDelta > 0) ? 'You did most of last week\'s workouts, so you can build a little.' : 'You did most of last week\'s workouts. Well done.');
+  // Whether anything grows is shown by the suggestions, so this only states the fact.
+  if (done >= 0.75) reasons.unshift('You did most of last week\'s workouts. Well done.');
   if (enoughFood && proteinGoal && eaten.protein !== null && eaten.protein < proteinGoal) reasons.push('Tip: more protein would help you recover.');
   const missing = [
     rate === null && 'weigh-ins (4 over 10 days)',

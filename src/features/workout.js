@@ -84,15 +84,22 @@ export default function setup(ctx) {
       ${saved ? `<button data-do="set.open:${key}" aria-label="Set ${n} saved. Edit"><span class="done-dot">${icon('check', 16)}</span></button>` : now ? `<button data-do="set.log:${key}" aria-label="Log set ${n}"><span class="open-dot"></span></button>` : '<span></span>'}</div>`;
   }
 
+  // Time shown on the clock. A long stretch without any tap does not count, also before the next tap.
+  const clockMs = (s) => elapsedMs(s, Date.now()) - idleGap(s, ctx.S.sets, Date.now());
+
   function restBlock(s, ex) {
     const mine = setsOf(s, ex.exId);
     const last = mine.at(-1);
     const resting = s.restEndsAt && Date.now() - s.restEndsAt < 60000;
-    const ask = last && last.rir === null ? `<div><p class="s" style="text-align:center;margin-bottom:6px">Set ${last.n}: how many more reps could you have done?</p><div class="chips" role="group" aria-label="Reps left in the tank">${RIR.map(([v, l]) => `<button data-do="set.rir:${last.id}:${v}">${l}</button>`).join('')}</div></div>` : '';
-    if (!resting) return ask;
+    const asking = last && last.rir === null;
+    const more = '<button class="ext" data-do="rest:15">+15s</button>';
+    const chips = asking ? `<div class="chips" role="group" aria-label="Reps left in the tank">${RIR.map(([v, l]) => `<button data-do="set.rir:${last.id}:${v}">${l}</button>`).join('')}</div>` : '';
+    const words = '<span class="s">How many more reps could you have done?</span>';
+    if (!resting) return asking ? `<div style="display:grid;gap:6px;text-align:center">${words}${chips}</div>` : '';
     const left = secondsLeft(s.restEndsAt);
-    return `<div class="restrow"><div class="ring ${left ? '' : 'over'}" id="ring" role="timer" aria-label="Rest timer"><svg viewBox="0 0 104 104" fill="none" stroke-width="6"><circle cx="52" cy="52" r="47" stroke="#4b3b5c"/><circle id="ring-arc" cx="52" cy="52" r="47" stroke="var(--violet)" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100"/></svg><b>${ringClock(left)}</b><span>${left ? 'Rest' : 'Go'}</span></div>
-      <button class="ext" data-do="rest:15">+15s</button></div>${ask}`;
+    // The question sits beside the ring, so it is never hidden behind the main button.
+    return `<div class="restrow ${asking ? 'ask' : ''}"><div class="ring ${left ? '' : 'over'}" id="ring" role="timer" aria-label="Rest timer"><svg viewBox="0 0 104 104" fill="none" stroke-width="6"><circle cx="52" cy="52" r="47" stroke="#4b3b5c"/><circle id="ring-arc" cx="52" cy="52" r="47" stroke="var(--violet)" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100"/></svg><b>${ringClock(left)}</b><span>${left ? 'Rest' : 'Go'}</span></div>
+      ${asking ? `<div class="question"><div class="r">${words}${more}</div>${chips}</div>` : more}</div>`;
   }
 
   function lift(s, ex) {
@@ -141,7 +148,7 @@ export default function setup(ctx) {
         : next ? `<button class="go" data-do="workout.step:${i + 1}">Next: ${esc(stepName(s, next))}</button>`
           : `<button class="go" data-do="finish" ${logged ? '' : 'disabled'}>Finish workout</button>`;
     return `${backHeader(s.title, 'go:today', `<button class="icon" data-do="workout.menu" aria-label="Workout options">${icon('ellipsis-vertical', 25)}</button>`, 'p')}
-      <div class="top"><div class="steps-bar">${list.map((x, k) => `<button class="${k === i ? 'on' : ''}" data-do="workout.step:${k}" aria-label="${esc(stepName(s, x))}" ${k === i ? 'aria-current="step"' : ''}><i style="--p:${Math.round(Math.min(1, share(s, x)) * 100)}%"></i></button>`).join('')}</div><span class="clock" id="elapsed">${clockLong(elapsedMs(s, Date.now()))}</span></div>
+      <div class="top"><div class="steps-bar">${list.map((x, k) => `<button class="${k === i ? 'on' : ''}" data-do="workout.step:${k}" aria-label="${esc(stepName(s, x))}" ${k === i ? 'aria-current="step"' : ''}><i style="--p:${Math.round(Math.min(1, share(s, x)) * 100)}%"></i></button>`).join('')}</div><span class="clock" id="elapsed">${clockLong(clockMs(s))}</span></div>
       <div class="in has-dock" id="workout-step" data-step="${id}">${s.pausedAt ? '<p class="health" role="status"><b>Paused.</b> The clock is stopped.</p>' : ''}
       ${ex ? lift(s, ex) : id === 'warm' ? checklist(s, 'warm', 'Warm-up', s.day.warmup) : id === 'fin' ? checklist(s, 'fin', 'Cardio', s.day.finisher) : checklist(s, 'cool', 'Cooldown', s.day.cooldown)}
       ${!next && !logged ? '<p class="s">Log at least one set to finish.</p>' : ''}${music()}</div><div class="dock">${button}</div>`;
@@ -326,7 +333,7 @@ export default function setup(ctx) {
     const s = a();
     const el = document.getElementById('elapsed');
     if (!s || !el) return;
-    el.textContent = clockLong(elapsedMs(s, Date.now()));
+    el.textContent = clockLong(clockMs(s));
     const ring = document.getElementById('ring');
     if (!ring) return;
     if (!s.restEndsAt || Date.now() - s.restEndsAt > 60000) { if (!sheetOpen()) ctx.render(); return; }

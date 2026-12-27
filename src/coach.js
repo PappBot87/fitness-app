@@ -1,6 +1,6 @@
 // Turns the weekly rules (src/adapt.js) into changes you can accept, decline or undo. Pure functions.
 // Steps up wait for your yes. Steps down that protect you apply at once, and you can undo them.
-import { adherence, slotOf, swapOptions, addDays } from './generator.js';
+import { adherence, slotOf, swapOptions, closeMoves, addDays } from './generator.js';
 import { liftingTrend } from './adapt.js';
 import { weightTrend } from './trends.js';
 import { byId } from './exercises.js';
@@ -73,7 +73,7 @@ export function proposeChanges({ profile, today, weekIndex, previousPlan, adapt,
     add('deload', 'recovery', { auto: true, what: 'A lighter week: fewer sets and about 10% less weight', why: adapt.reasons.find((r) => /lighter week/.test(r)) || 'Your body needs a break.', expect: 'You feel fresher and your lifts move again the week after.' });
   } else if (after > before && adapt.setsDelta > 0) {
     add('sets', 'volume', { what: `Main lifts go from ${before} to ${after} sets`, why: 'You finished most of last week, and nothing in your log says to hold back.', expect: 'A little more work for each muscle, which is what drives progress.' });
-  } else if (after < before && weekIndex >= 2) {
+  } else if (after < before && weekIndex >= 2 && adapt.setsDelta < 0) {
     add('sets', 'volume', { auto: true, what: `Main lifts go from ${before} to ${after} sets`, why: adapt.reasons[0] || 'Last week asked too much.', expect: 'Workouts you can finish and recover from.' });
   }
 
@@ -87,7 +87,7 @@ export function proposeChanges({ profile, today, weekIndex, previousPlan, adapt,
   // Offered once a block: in its first week, or the week after when that one had to be lighter.
   const asked = log.some((c) => c.key === 'focus' && c.weekIndex < weekIndex && blockOf(c.weekIndex) === blockOf(weekIndex));
   if (weekIndex >= 4 && weekIndex % 4 < 3 && !asked && focus !== now && !adapt.deload) {
-    add('focus', 'block', { to: focus, what: `Start a ${FOCUS[focus].name.toLowerCase()} block for ${weekIndex % 4 ? `the next ${4 - (weekIndex % 4)}` : 4} weeks`, why: `${FOCUS[focus].text}${profile.objective ? ` It fits your goal: ${OBJECTIVES[profile.objective].toLowerCase()}.` : ''}`, evidence: [`${plural(blockOf(weekIndex) * 4, 'week')} since you started`, ...proof], expect: 'A new training stimulus without changing everything at once.', review: 'Checked at the end of the block.' });
+    add('focus', 'block', { to: focus, what: `Start ${focus === 'cardio' ? 'an' : 'a'} ${FOCUS[focus].name.toLowerCase()} block for ${weekIndex % 4 ? `the next ${4 - (weekIndex % 4)}` : 4} weeks`, why: `${FOCUS[focus].text}${profile.objective ? ` It fits your goal: ${OBJECTIVES[profile.objective].toLowerCase()}.` : ''}`, evidence: [`${plural(blockOf(weekIndex) * 4, 'week')} since you started`, ...proof], expect: 'A new training stimulus without changing everything at once.', review: 'Checked at the end of the block.' });
   }
 
   // One lift at a time: discomfort first, then lifts that stopped moving or ran out of weight.
@@ -97,10 +97,18 @@ export function proposeChanges({ profile, today, weekIndex, previousPlan, adapt,
     const h = history(exId, data);
     const recent = h.slice(-3).filter((x) => days(x.session.date, today) <= 28);
     const pains = recent.filter((x) => (x.session.pain?.[exId]?.level || 0) >= 2).length;
-    const other = swapOptions(exId, 'home', profile, used).find((id) => !history(id, data).slice(-3).some((x) => (x.session.pain?.[id]?.level || 0) >= 2));
+    const free = (id) => closeMoves(id, exId) && !history(id, data).slice(-3).some((x) => (x.session.pain?.[id]?.level || 0) >= 2);
+    const other = swapOptions(exId, 'home', profile, used).find(free);
+    // For a sore move it is enough that the replacement is not in the same workout.
+    const together = plan.days.filter((d) => d.exercises.some((x) => x.exId === exId)).flatMap((d) => d.exercises.map((x) => x.exId));
+    const gentler = swapOptions(exId, 'home', profile, together).find(free);
     const name = byId[exId].name;
-    if (pains >= 2 && other) {
-      add(`swap:${exId}`, 'exercise', { auto: true, from: exId, to: other, untilWeek: weekIndex + 8, what: `${name} is replaced by ${byId[other].name.toLowerCase()}`, why: 'You reported discomfort on it more than once. Working through pain is not worth it.', evidence: [`moderate or bad discomfort in ${pains} of your last ${plural(recent.length, 'workout')} with it`], expect: 'Training the same muscles without the discomfort. See a professional if it stays.', review: 'Checked in 8 weeks, or sooner if you undo it.' });
+    if (pains >= 2 && !gentler) {
+      add(`swap:${exId}`, 'exercise', { auto: true, from: exId, to: null, untilWeek: weekIndex + 2, what: `${name} is left out for 2 weeks`, why: 'You reported discomfort on it more than once, and there is no similar move for your equipment and settings.', evidence: [`moderate or bad discomfort in ${pains} of your last ${plural(recent.length, 'workout')} with it`], expect: 'Time to settle. See a professional if the discomfort stays.', review: 'Checked in 2 weeks, or sooner if you undo it.' });
+      continue;
+    }
+    if (pains >= 2) {
+      add(`swap:${exId}`, 'exercise', { auto: true, from: exId, to: gentler, untilWeek: weekIndex + 8, what: `${name} is replaced by ${byId[gentler].name.toLowerCase()}`, why: 'You reported discomfort on it more than once. Working through pain is not worth it.', evidence: [`moderate or bad discomfort in ${pains} of your last ${plural(recent.length, 'workout')} with it`], expect: 'Training the same muscles without the discomfort. See a professional if it stays.', review: 'Checked in 8 weeks, or sooner if you undo it.' });
       continue;
     }
     if (pains || lifts || byId[exId].unit !== 'lb' || adapt.deload || h.length < 4) continue;

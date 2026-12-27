@@ -106,3 +106,42 @@ test('a block change blocked by a lighter week is offered the week after', () =>
   assert.match(ask(5, false).what, /next 3 weeks/);
   assert.equal(ask(5, false, [{ key: 'focus', weekIndex: 4, status: 'declined' }]), undefined);
 });
+
+test('a sore move is replaced by a similar one, or left out when there is none', () => {
+  const make = (exId, protect = []) => {
+    const profile = { ...DEFAULT_PROFILE, startDate: '2026-01-04', protect };
+    const weekIndex = 6;
+    const today = addDays(profile.startDate, 42);
+    const previousPlan = generateWeek({ profile, weekIndex: 5 });
+    const adapt = { setsDelta: 0, walkDelta: 0, restWalks: 2, reasons: [] };
+    const plan = generateWeek({ profile, weekIndex, previousPlan, adapt });
+    assert.ok(plan.days.some((d) => d.exercises.some((x) => x.exId === exId)), `${exId} is in the plan`);
+    const sessions = [3, 6].map((ago) => ({ id: `s${ago}`, status: 'done', date: addDays(today, -ago), startedAt: Date.parse(addDays(today, -ago)), pain: { [exId]: { level: 2 } } }));
+    const sets = sessions.map((s) => ({ sessionId: s.id, exId, weight: 30, reps: 10, rir: 2 }));
+    const c = proposeChanges({ profile, today, weekIndex, previousPlan, adapt, plan, data: { sessions, sets, body: [], daily: [] }, log: [] }).find((x) => x.key === `swap:${exId}`);
+    return { c, days: generateWeek({ profile, weekIndex, previousPlan, adapt, swaps: { [exId]: c.to } }).days };
+  };
+  for (const [exId, protect] of [['incline-press', ['shoulder']], ['db-squat', []], ['db-deadlift', []]]) {
+    const { c, days } = make(exId, protect);
+    assert.ok(c?.auto && c.to, exId);
+    assert.ok(days.every((d) => d.exercises.every((x) => x.exId !== exId) && new Set(d.exercises.map((x) => x.exId)).size === d.exercises.length), exId);
+  }
+  const row = make('one-arm-row');
+  assert.equal(row.c.to, null);
+  assert.ok(row.days.every((d) => d.exercises.length >= 4 && d.exercises.every((x) => x.exId !== 'one-arm-row')));
+});
+
+test('a lighter week never adds sets, and trimming is explained by the plan', () => {
+  const profile = { ...DEFAULT_PROFILE, startDate: '2026-01-04' };
+  const adapt = { setsDelta: 0, walkDelta: 0, restWalks: 2, reasons: [] };
+  const previousPlan = { id: 'week-7', weekIndex: 7, baseSets: 3, mainSets: 3, walkMinutes: 18, days: [] };
+  const normal = generateWeek({ profile, weekIndex: 8, previousPlan, adapt });
+  const light = generateWeek({ profile, weekIndex: 8, previousPlan, adapt: { ...adapt, deload: true } });
+  light.days.forEach((d, i) => d.exercises.forEach((x, k) => assert.ok(x.sets <= normal.days[i].exercises[k].sets)));
+  assert.equal(light.baseSets, normal.baseSets);
+  assert.ok(normal.fit.walk && normal.fit.small);
+  // A shorter workout chosen in Settings is not presented as a coaching change.
+  const short = generateWeek({ profile: { ...profile, minutes: 30 }, weekIndex: 8, previousPlan, adapt });
+  assert.ok(short.fit.sets);
+  assert.deepEqual(proposeChanges({ profile: { ...profile, minutes: 30 }, today: short.startDate, weekIndex: 8, previousPlan: { ...previousPlan, days: normal.days, focus: 'muscle' }, adapt, plan: short, data: { sessions: [], sets: [], body: [], daily: [] }, log: [{ key: 'focus', weekIndex: 8, status: 'declined' }] }).filter((c) => c.key === 'sets'), []);
+});
