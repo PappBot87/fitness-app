@@ -188,7 +188,7 @@ export default function setup(ctx) {
       ${row('Weight trend', signed(c.weight), '7-day average, first to last')}
       ${row('Average calories', c.kcal !== null && `${Math.round(c.kcal).toLocaleString('en-US')} a day`, `${c.foodDays} ${c.foodDays === 1 ? 'day' : 'days'} logged, estimates`)}
       ${row('Protein days hit', c.protein && `${c.protein.hit} of ${c.protein.of}`, 'logged days at today’s target')}
-      ${row('Training volume', c.volume !== null && `${amount(c.volume).replace(/\.\d(?= )/, '')}`, `${c.workouts} ${c.workouts === 1 ? 'workout' : 'workouts'}, weight × reps`)}
+      ${row('Training volume', c.volume !== null && amount(c.volume).replace(/\.\d(?= )/, '').replace(/\d(?=(\d{3})+(?!\d))/g, '$&,'), `${c.workouts} ${c.workouts === 1 ? 'workout' : 'workouts'}, weight × reps`)}
       ${row('Average sleep', sleep[0], sleep[0] ? sleep[1] : '')}
       <p class="s">These happened over the same days. That alone does not show that one caused another.</p></div>`;
   }
