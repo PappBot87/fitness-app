@@ -17,4 +17,4 @@ estimate go through your own small backend to an AI service (see `backend/`). Ba
 ## Credits
 Exercise illustrations: [Everkinetic](https://github.com/everkinetic/data) by Greg Priday,
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), unchanged (`assets/ex/`).
-Fonts: Righteous and Figtree, SIL Open Font License.
+Font: Figtree, SIL Open Font License. Icons: Lucide, ISC (`assets/icons/LICENSE-lucide.txt`). Photos: Unsplash (`assets/photo/CREDITS.md`).

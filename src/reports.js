@@ -306,7 +306,7 @@ export function logSignature(data, start, end) {
 }
 
 const places = (v, n) => Number(v.toFixed(n));
-const signedText = (v, n, unit) => `${v > 0 ? '+' : ''}${places(v, n)}${unit}`;
+const signedText = (v, n, unit) => `${v > 0 ? '+' : ''}${places(v, n).toLocaleString('en-US')}${unit}`;
 
 // One line: [label, value or null, change from the period before or null].
 function compare(label, now, old, { unit = '', digits = 0, show = null } = {}) {

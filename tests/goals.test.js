@@ -241,7 +241,7 @@ test('a report compares with the period before', () => {
   assert.deepEqual(rows['Personal bests/Dumbbell bench press, palms in'], ['25 lb × 10', null]);
   assert.deepEqual(rows['Body/Average weight'], ['198 lb', '-2 lb']);
   assert.deepEqual(rows['Body/Waist'], ['39 in', '-1 in']);
-  assert.deepEqual(rows['Activity and recovery/Average daily steps'], ['6,000', '+1000']);
+  assert.deepEqual(rows['Activity and recovery/Average daily steps'], ['6,000', '+1,000']);
   assert.deepEqual(rows['Activity and recovery/Average sleep'], ['6.5 h', '-0.5 h']);
   assert.equal(plannedBetween(d, '2031-01-13', '2031-01-19', '2031-01-22'), 2);
 });
