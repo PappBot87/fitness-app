@@ -90,7 +90,7 @@ export default function setup(ctx) {
       const count = Math.min(5, span + 1);
       const ticks = span ? Array.from({ length: count }, (_, i) => Math.round((i * span) / (count - 1))) : [0];
       const year = span > 320;
-      chart = lineChart({
+      chart = lineChart({ height: 184,
         lines: [{ main: true, points: list.map((w) => ({ x: x(w.date), y: w.value, label: short(w.date), text: `${w.value} ${unit}` })) }],
         xTicks: ticks.map((n) => { const d = addDays(list[0].date, n); return { x: n, label: year ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: '2-digit' }) : short(d) }; }),
         label: `${e.name}, top set per workout`,

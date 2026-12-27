@@ -9,8 +9,11 @@ import { icon, esc, backHeader } from '../ui/parts.js';
 export const poses = (e, both = false) => (e.img
   ? `<img class="pose" src="assets/ex/${e.img}-relaxation.svg" alt="${esc(e.name)}, first position">${both ? `<img class="pose" style="opacity:0" src="assets/ex/${e.img}-tension.svg" alt="${esc(e.name)}, second position">` : ''}`
   : `<div class="pose" role="img" aria-label="${esc(e.name)}, first position">${figure(e.art, 0)}</div>${both ? `<div class="pose" style="opacity:0" role="img" aria-label="${esc(e.name)}, second position">${figure(e.art, 1)}</div>` : ''}`);
+// Once videos are on, the card shows YouTube's own still over the drawing. If it cannot load, the drawing is there.
+export const videosOn = () => localStorage.getItem('videos') === 'on' && navigator.onLine;
 export const media = (e) => {
   const m = mediaFor(e);
+  if (m.kind === 'youtube' && videosOn()) return `${poses(e)}<img class="still" data-still="1" src="https://i.ytimg.com/vi/${esc(m.videoId)}/${m.still || 'hq1'}.jpg" alt="" referrerpolicy="no-referrer">`;
   return m.poster ? `<img src="${esc(m.poster)}" alt="" style="width:100%;height:100%;object-fit:cover">` : poses(e);
 };
 
@@ -111,7 +114,7 @@ export default function setup(ctx) {
     demo(exId) {
       id = exId; t = 0; speed = 1;
       video = false; yt = null;
-      if (mediaFor(byId[id]).kind === 'youtube' && navigator.onLine && localStorage.getItem('videos') === 'on') openVideo();
+      if (mediaFor(byId[id]).kind === 'youtube' && videosOn()) openVideo();
       ctx.go('demo');
       if (!video && !matchMedia('(prefers-reduced-motion: reduce)').matches) play(true);
     },
@@ -123,7 +126,7 @@ export default function setup(ctx) {
   });
   document.addEventListener('input', (ev) => { if (ev.target.id === 'scrub') { if (yt) { seek(Number(ev.target.value)); return; } play(false); t = Number(ev.target.value); draw(); } });
   // A clip that cannot play goes back to the drawing.
-  document.addEventListener('error', (ev) => { const x = ev.target.dataset?.clip; if (x) ev.target.parentElement.innerHTML = poses(byId[x], true); }, true);
+  document.addEventListener('error', (ev) => { if (ev.target.dataset?.still) { ev.target.remove(); return; } const x = ev.target.dataset?.clip; if (x) ev.target.parentElement.innerHTML = poses(byId[x], true); }, true);
 
   // ---------- library ----------
   let query = '';

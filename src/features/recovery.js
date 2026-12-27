@@ -229,7 +229,7 @@ export default function setup(ctx) {
   }
 
   ctx.addView('health', () => `${appHeader()}<div class="in"><h1 style="font-size:2.35rem;margin:2px 0">Recovery</h1>
-    ${device()}${sleepCard()}${heartCard()}${stepsCard()}${moreCard()}${checkin()}${advice()}${ctx.slot('health')}${HEALTH}</div>`);
+    ${device()}${sleepCard()}${heartCard()}${stepsCard()}${checkin()}${moreCard()}${advice()}${ctx.slot('health')}${HEALTH}</div>`);
 
   // ---------- sheets ----------
   function deviceSheet() {
